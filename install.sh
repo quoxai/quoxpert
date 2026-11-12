@@ -23,6 +23,12 @@
 set -euo pipefail
 
 SKILLS_DEST="${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}"
+COMMANDS_DEST="${CLAUDE_COMMANDS_DIR:-$HOME/.claude/commands}"
+# Claude commands shipped with quoxpert (plugin/commands/<name>.md). Installed as
+# plain /<name> here; the marketplace plugin namespaces them (/quoxpert:<name>).
+COMMANDS=(
+  session
+)
 REPO_URL="https://github.com/quoxai/quoxpert"
 RAW_BASE="https://raw.githubusercontent.com/quoxai/quoxpert/main"
 
@@ -86,9 +92,11 @@ main() {
   if [[ -n "$script_dir" && -d "$script_dir/plugin/skills" ]]; then
     log "Quoxpert installer: local checkout detected at $script_dir"
     install_from_local "$script_dir/plugin/skills"
+    install_commands_local "$script_dir/plugin/commands"
   else
     log "Quoxpert installer: fetching skills from $REPO_URL"
     install_from_remote
+    install_commands_remote
   fi
 
   print_next_steps
@@ -137,6 +145,40 @@ install_from_remote() {
   log "subdirs). For the full artifact, prefer the plugin-marketplace install:"
   log "  /plugin marketplace add quoxai/quoxpert"
   log "  /plugin install quoxpert"
+}
+
+# A command file is written only when absent or identical: a different file of
+# the same name is the user's own and is left alone, with one line saying so.
+place_command() {
+  local name="$1" src="$2" dest="$COMMANDS_DEST/$1.md"
+  mkdir -p "$COMMANDS_DEST"
+  if [[ -f "$dest" ]] && ! cmp -s "$src" "$dest"; then
+    log "  kept your own $dest (differs from quoxpert's /$name, not replaced)"
+    return 0
+  fi
+  cp "$src" "$dest"
+  log "  installed /$name -> $dest"
+}
+
+install_commands_local() {
+  local src_root="$1"
+  [[ -d "$src_root" ]] || return 0
+  for name in "${COMMANDS[@]}"; do
+    [[ -f "$src_root/$name.md" ]] && place_command "$name" "$src_root/$name.md"
+  done
+}
+
+install_commands_remote() {
+  local tmp_file
+  for name in "${COMMANDS[@]}"; do
+    tmp_file="$(mktemp)"
+    if curl -sSLf "$RAW_BASE/plugin/commands/$name.md" -o "$tmp_file" 2>/dev/null; then
+      place_command "$name" "$tmp_file"
+    else
+      log "  could not fetch /$name, skipped"
+    fi
+    rm -f "$tmp_file"
+  done
 }
 
 print_next_steps() {
