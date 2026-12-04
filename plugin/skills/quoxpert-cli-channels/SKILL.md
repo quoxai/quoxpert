@@ -26,7 +26,7 @@ Command reference generated from the live `quox` help tree. It lists the verbs t
 - Never pass a secret as an argument: use the verb's stdin or file option.
 - Regenerate with `quoxpert-coverage --regen-refs`; verify with `quoxpert-coverage` (fails on any stale verb or flag).
 
-<!-- coverage-ref: contacts,mail,calendar,voice,quoxchat,qlarity,seo,x,youtube,discord,vault -->
+<!-- coverage-ref: contacts,mail,calendar,voice,quoxchat,qlarity,seo,x,youtube,discord,vault,brand -->
 
 ### quox contacts
 
@@ -60,6 +60,7 @@ quox contacts list   # List contacts
     --q <text>   # name filter
     --status <s>   # active | candidate | archived | all (default: everyone
     --relationship <r>   # primary relationship, e.g. customer | supplier | partner
+    --works-at <id>   # only the people who work at this organisation (its contact
     --limit <n>   # page size (default 25, max 100)
     --offset <n>   # skip this many (paging: the footer prints the next
 quox contacts notice-sent <id>   # Record that the Article 14 notice was sent to a contact
@@ -77,22 +78,8 @@ quox contacts send <contact> <text>   # Send an SMS or email to a contact now, o
     --title <t>   # subject (email)
     --purpose <p>   # service | transactional | marketing | research | personal
     --reason <text>   # why (recorded as a hash only)
-quox contacts settings   # Show or update ContactsQ settings (updates are admin only)
-    --region <cc>   # default phone region, e.g. GB
-    --candidate-days <n>   # days to keep auto-created candidates
-    --reaper <on|off>   # retention reaper kill switch
-    --reaper-time <HH:MM>   # UTC time of day the reaper runs (default 03:15)
-    --backup-days <n>   # days until an erased contact ages out of
-    --report <weekly|monthly|off>   # recurring compliance report to the Approvals
-    --report-day <n>   # report day: weekly 1-7 (Mon=1), monthly 1-28
-    --report-time <HH:MM>   # UTC time of day the report is delivered
-    --strict-names <on|off>   # store names encrypted (agents see a
+quox contacts settings show   # Show ContactsQ settings, read-only: default quiet hours (the calling window), phone region, retention, reports
 quox contacts strict-names <action>   # Apply the org strict_names setting to existing contacts, both directions (org admin)
-quox contacts suppress <value>   # Add a number or email to the suppression list (blind index only)
-    --reason <r>   # dnc | do_not_market | bounced
-    --channel <c>   # phone | email (default: auto-detect)
-quox contacts suppressed <value>   # Check whether a number or email is suppressed
-    --channel <c>   # phone | email (default: auto-detect)
 quox contacts sync disable <id>   # Stop scheduled sync for a source (contacts are kept)
 quox contacts sync enable <id>   # Enable a source for scheduled sync (also clears a retirement after repeated failures)
 quox contacts sync list   # List sync sources with last run and status
@@ -107,28 +94,77 @@ quox contacts timeline <id>   # Interaction history of a contact, newest first: 
 - InboxQ: connected mail accounts, triaged messages, zones, sync, reports, watches, proposals
 
 ```
+quox mail account pin <accountId>   # Pin the TLS certificate (SHA-256 fingerprint) an account trusts, for a mail server with a self-signed or private-CA certificate.
+    --sha256 <fingerprint>   # SHA-256 certificate fingerprint (64 hex characters,
+    --clear   # remove the pin (back to default certificate
+quox mail block <target>   # Block a sender address or @domain on one account (stored mail screened and moved to Junk).
+    --account <id>   # account ID (quox mail accounts)
+    --scope <scope>   # sender or domain (default: sender for an address, domain for
+    --dry-run   # count the stored messages that match and what would move;
+    --propose   # file a block proposal for approval instead of blocking now
+    --yes   # confirm the block (refused without it when there is no
+quox mail blocked   # List the blocked senders and domains on one account
+    --account <id>   # account ID
+quox mail cleanup apply <previewId>   # Apply a previewed cleanup: files an InboxQ cleanup proposal (exact count, rule and destination) and MOVES NOTHING until a human admin approves it with .
+quox mail cleanup preview   # Preview a move-rule bulk cleanup: show how many messages match and where they would go.
+    --from <addr|@domain>   # match a sender address or display-name substring,
+    --zone <zone>   # match a triage zone: focus, fyi, auto, screened
+    --older-than <days>   # match messages older than N days
+    --to <archive|FolderName>   # destination: the archive role, or a literal folder
+    --account <id>   # account ID (defaults to the sole connected account)
+    --limit <n>   # sample size to display (default: "10")
+quox mail cleanup undo <runId>   # Undo a whole cleanup run within 7 days: move every message the run filed back to its source folder.
 quox mail disconnect <accountId>   # Disconnect a mail account
+quox mail junk <messageIds...>   # Confirm messages are junk: each sender is blocked and the messages move to the account's Junk folder on the mail server.
+    --account <id>   # account ID
+    --yes   # confirm (refused without it when there is no terminal)
+quox mail move <messageIds...>   # Move messages to a folder on the mail server (a real IMAP move, recorded so can reverse it).
+    --to <folder>   # destination folder: its name, id or IMAP path (quox mail
+    --account <id>   # account ID
+    --yes   # confirm (refused without it when there is no terminal)
 quox mail moves   # List recent undoable moves (most recent first)
     --account <id>   # filter by account ID
     --limit <n>   # max results (default: "20")
 quox mail proposals   # List proposals
     --status <status>   # filter by status
     --account <id>   # filter by account ID
-quox mail propose   # Create a proposal (file, block or draft) for an account
+quox mail propose   # Propose a change for approval (file, block, draft, rezone, folder_create).
     --account <id>   # account ID
-    --kind <kind>   # proposal kind: file, block, draft
-    --payload <json>   # proposal payload as a JSON object
-quox mail resolve <proposalId>   # Approve or deny a proposal
-    --decision <decision>   # approve or deny
+    --kind <kind>   # proposal kind: file, block, draft, rezone, folder_create
+    --payload <json>   # proposal payload as a JSON object (shape per kind below)
+quox mail search   # Search one account's stored mail (the same query the InboxQ UI and the inbox_search agent tool run).
+    --account <id>   # account ID (quox mail accounts); defaults to your only
+    --from <text>   # substring of the sender address (not the display name)
+    --domain <domain>   # sender address ends with @<domain> (a leading @ is
+    --subject <text>   # substring of the subject
+    --text <words>   # one substring (the whole value, not separate words)
+    --zone <zone>   # exact triage zone: focus, fyi, auto, screened
+    --folder <path|role>   # a role (sent, archive, inbox) resolved to the real
+    --flag <flag>   # messages carrying this flag: needs_action, has_deadline,
+    --since <date>   # dated at or after: ISO date/datetime, or a relative age
+    --before <date>   # dated strictly before: ISO date/datetime, or a relative
+    --sort <order>   # newest, oldest, sender, unread (default: "newest")
+    --limit <n>   # max messages to return (server cap 200); the total is
+quox mail sync-status <accountId>   # Show whether an account is syncing, how many messages are stored, and the last connect/TLS/login error if any
+quox mail trust <address>   # Trust a sender (not junk): lifts their block, moves their stored mail into Focus (from Screened, FYI or Auto), and moves it out of Junk back to INBOX.
+    --account <id>   # account ID
+    --yes   # confirm (refused without it when there is no terminal)
+quox mail unblock <target>   # Lift a sender or domain block on one account (future mail is no longer screened for it).
+    --account <id>   # account ID
+    --scope <scope>   # sender or domain (default: sender for an address, domain for
+    --yes   # confirm (refused without it when there is no terminal)
 quox mail undo <moveId>   # Undo a recorded move: reverse the IMAP move back to its source folder
+quox mail waiting   # List mail you sent more than N days ago that has had no reply since (a reply is matched by In-Reply-To or References, else by the same person writing back later
+    --account <id>   # account ID (quox mail accounts); defaults to every mailbox you
+    --days <n>   # only mail sent more than this many days ago (default: "3")
+    --limit <n>   # max messages to return (server cap 200); the total is never
 quox mail watch active <watchId>   # Enable or disable a watch
     --set <bool>   # true or false
-quox mail watch add   # Add a watch
-    --label <label>   # watch label
-    --match <json>   # match rule as a JSON object
-    --account <id>   # restrict the watch to one account
 quox mail watch list   # List watches
     --active-only   # only show active watches
+quox mail watch rm <watchId>   # Delete a watch
+quox mail withdraw <proposalId>   # Withdraw a pending proposal you made (or one on your mailbox) without approving or denying it
+    --reason <text>   # why it is being withdrawn (recorded and audited; up to 200
 ```
 
 ### quox calendar
@@ -136,9 +172,6 @@ quox mail watch list   # List watches
 - Calendar-Q: connected calendars, agenda, coverage, sync
 
 ```
-quox calendar agenda   # Show a connection's agenda: occurrences plus coverage state
-    --connection <id>   # Calendar-Q connection ID
-    --layers <csv>   # comma-separated layer ids to restrict to
 quox calendar coverage   # Show just the coverage/freshness state for a connection
     --connection <id>   # Calendar-Q connection ID
 quox calendar layers   # List Calendar-Q layers
@@ -157,8 +190,6 @@ quox calendar propose   # Propose creating a single, non-recurring event (no ext
 quox calendar receipts   # Show Calendar-Q write-path receipts (newest first), each with its full state timeline
 quox calendar reconcile <opId>   # Resolve an 'attempted' or 'outcome_unknown' create against provider evidence (read-only — never creates/updates/deletes)
 quox calendar status   # Show connected Calendar-Q connections and their sync watermark
-quox calendar sync   # Trigger a manual sync for a connection (respects retired/backoff eligibility)
-    --connection <id>   # Calendar-Q connection ID
 ```
 
 ### quox voice
@@ -168,6 +199,8 @@ quox calendar sync   # Trigger a manual sync for a connection (respects retired/
 ```
 quox voice calls   # List recent calls for the active org (summary + turn count)
     --limit <n>   # max calls to return (1-200, default 50)
+quox voice fixtures remove <name>   # Remove a seed's fictional calls from this scratch org (only that seed's calls)
+quox voice fixtures seed <name>   # Load a seeded set of fictional calls into this scratch org (e.g.
 quox voice identities list   # List caller number to user mappings for the active org
 quox voice identities remove <number>   # Remove a caller number mapping from the active org
 quox voice identities set <number> <userId>   # Map a caller number (E.164) to a user in the active org
@@ -199,7 +232,41 @@ quox quoxchat conversations <widgetId>   # List conversations for a QuoxChat wid
     --status <status>   # filter by conversation status (active, handed_off, closed)
     --waiting   # show only conversations waiting on a human reply
     --include-test   # also list simulation (sim_*) and test conversations
+quox quoxchat create   # Create a QuoxChat widget for the active org (it starts as a draft)
+    --name <name>   # widget name (also the assistant name)
+    --domain <host>   # a website hostname allowed to embed the widget (repeatable)
+    --greeting <text>   # first message visitors see
+    --json   # print the created widget as JSON
+quox quoxchat delete <widgetId>   # Delete a QuoxChat widget and its knowledge (refused without --yes)
+    --yes   # confirm the delete (refused without it)
+    --json   # print the result as JSON
+quox quoxchat golive <widgetId>   # Publish a QuoxChat widget: runs its security checks and goes live only if they pass
+    --acknowledge   # go live even though compliance items are not
+    --acknowledge-high-severity   # go live even though high severity security checks
+    --no-wait   # start the security run and return without waiting
+    --json   # print the outcome as JSON
+quox quoxchat knowledge <widgetId>   # List the knowledge sources a QuoxChat widget answers from
+    --json   # print the sources as JSON
+quox quoxchat knowledge-add <widgetId>   # Add an FAQ entry to a QuoxChat widget's knowledge (never reads a file; use knowledge-upload for documents)
+    --question <text>   # the question a visitor might ask
+    --answer <text>   # the answer the widget should give
+    --category <name>   # FAQ category (default General)
+    --json   # print the result as JSON
+quox quoxchat knowledge-remove <widgetId> <sourceId>   # Remove one knowledge source from a QuoxChat widget (refused without --yes)
+    --yes   # confirm the removal (refused without it)
+    --json   # print the result as JSON
+quox quoxchat knowledge-upload <widgetId>   # Upload a document (up to 25 MB) from this computer into a QuoxChat widget's knowledge
+    --file <path>   # the document to upload
+    --json   # print the result as JSON
+quox quoxchat purges   # List deleted widgets whose stored knowledge is not cleared yet (queued for retry, or retired after the retries ran out)
+    --json   # print the rows as JSON
+quox quoxchat readiness <widgetId>   # Show whether a QuoxChat widget can go live, and why not
+    --json   # print the readiness as JSON
 quox quoxchat reply <widgetId> <conversationId> <message...>   # Send an operator reply in a handed-off QuoxChat conversation
+quox quoxchat settings <widgetId>   # Change widget settings that go live needs (the privacy policy link visitors see)
+    --privacy-url <url>   # the https link to your privacy policy, shown to visitors
+quox quoxchat simulate <widgetId> <message...>   # Send one test visitor message to a widget and show exactly what it answers (does not reach real visitors)
+    --json   # print the full result as JSON
 quox quoxchat transcript <widgetId> <conversationId>   # Print a conversation transcript in chronological order
     --full   # do not truncate long messages in table output (JSON output is
 quox quoxchat widgets   # List QuoxChat widgets for the active org
@@ -210,19 +277,6 @@ quox quoxchat widgets   # List QuoxChat widgets for the active org
 - Qlarity: open a page, ask it a question, keep the receipt
 
 ```
-quox qlarity console <url>   # One-shot: open a page, print its console log, close
-    --wait-until <cond>   # navigation wait: load | domcontentloaded | networkidle
-    --settle <ms>   # extra settle time after navigation, ms
-    --session <id>   # reuse an existing session instead of opening a fresh one
-    --json   # raw JSON output
-quox qlarity network <url>   # One-shot: open a page, print its network log, close
-    --wait-until <cond>   # navigation wait: load | domcontentloaded | networkidle
-    --settle <ms>   # extra settle time after navigation, ms
-    --session <id>   # reuse an existing session instead of opening a fresh one
-    --json   # raw JSON output
-quox qlarity origins add <origin>   # Declare an origin this org may inspect, e.g.
-    --note <text>   # why it is allowed, shown alongside it later
-quox qlarity origins list   # Show this org's declared origins, and the install-wide ones
 quox qlarity origins remove <origin>   # Stop allowing an origin
 ```
 
@@ -232,22 +286,11 @@ quox qlarity origins remove <origin>   # Stop allowing an origin
 
 ```
 quox seo backlinks [competitor]   # Referring-domain profile, or the link gap against a competitor (no argument shows our own profile)
-quox seo coverage   # Google index coverage: what's indexed, and where Google disagrees with the page
-    --filter <f>   # indexed | not-indexed
-    --limit <n>   # max rows (default: "30")
 quox seo gaps [competitor]   # Competitor keyword and page gaps against the latest witnessed crawl (no argument lists known competitors)
-quox seo health   # Backend health through the governed proxy
 quox seo keywords   # Stored keyword universe for the org's primary property (DataForSEO)
     --limit <n>   # max rows (default: "200")
-quox seo remove-site <site>   # Remove a registered site and its warehouse data for this org (governed, witnessed).
-    --yes   # skip the confirmation prompt
-quox seo report deliver   # Deliver the latest SEO report (email via instance SMTP and/or the inbox; witnessed)
-    --recipient <email>   # who receives the email (default: your account email)
-    --org <id>   # org whose warehouse to report on (default: your session
-    --channels <list>   # comma-separated: email,inbox (default: server default)
-quox seo trends   # GSC winners & losers over time (period compare: last 28d vs prior 28d)
-    --scope <s>   # url | query (default: url) (default: "url")
-    --limit <n>   # max movers (default: "25")
+quox seo queue   # The open Action Queue: recommendations by priority (read only)
+    --min-score <n>   # only recommendations with at least this priority
 ```
 
 ### quox x
@@ -255,7 +298,6 @@ quox seo trends   # GSC winners & losers over time (period compare: last 28d vs 
 - X (Twitter) posting: governed, HITL-approved via HITL Inbox
 
 ```
-quox x media upload <path>   # Upload a local image/GIF/MP4 into your org's X media root (governed: entitlement + org-scoped + content-validated server-side).
 quox x mentions   # Read recent mentions of the connected account.
     --since <tweet_id>   # only mentions newer than this tweet id
 quox x search <query>   # Search recent tweets (last ~7 days, X search operators supported).
@@ -263,25 +305,6 @@ quox x search <query>   # Search recent tweets (last ~7 days, X search operators
 quox x timeline   # Read recent posts from the connected account's timeline.
     --count <n>   # posts to return, 1-20 (default 10)
     --user <user_id>   # read another user's timeline instead of the connected
-```
-
-### quox youtube
-
-- YouTube uploads, thumbnails, comments and reads: writes are governed and HITL-approved via HITL Inbox, on your own vaulted Google credential
-
-```
-quox youtube thumbnail <videoId>   # Set a custom thumbnail on an existing video from an image under the org media root.
-    --image <path>   # image path (.jpg/.jpeg/.png, max 2MB), relative to the org
-```
-
-### quox discord
-
-- Quox Discord Pro daemon: status | instances | bindings | gaps | health | doctor | bind | unbind | provision
-
-```
-quox discord doctor   # per-binding view/webhook/liveness check (exits non-zero if any binding is broken)
-quox discord provision <agentId> [args...]   # create/reuse a channel AND bind it
-    --dry-run   # print exactly what it WOULD do, change nothing
 ```
 
 ### quox vault
@@ -293,11 +316,20 @@ quox vault cross-org   # Find credentials of a type across every org you belong 
     --type <type>   # integration type to look up
 quox vault delete <id>   # Delete a credential
     --force   # skip confirmation
-quox vault folder delete <folderId>   # Delete a credential folder (its credentials move to no-folder)
-    --force   # skip confirmation
 quox vault get <id>   # Show credential details
+quox vault lease-enforcement set <mode>   # Set the org's lease enforcement mode (weakening needs a person with a step-up PIN)
+    --json   # print the server response as JSON
+quox vault lease-enforcement show   # Show the org's effective lease enforcement mode and where it comes from
+    --json   # print the server response as JSON
 quox vault migrate   # Migrate legacy instance_config keys to QuoxVault
     --dry-run   # show what would be migrated without making changes
+quox vault oauth-app list   # List the OAuth apps Quox knows and whether each is set for this organisation
+quox vault oauth-app remove <app>   # Remove an OAuth app.
+    --yes   # confirm the removal
+quox vault oauth-app set <app>   # Set or replace an OAuth app.
+    --client-id <id>   # the OAuth client id (Google: ends in
+    --client-secret-stdin   # read the client secret from stdin (one line); required
+quox vault oauth-app status <app>   # Show whether an OAuth app is set (client id and the redirect URI to register), never the secret
 quox vault repos <id>   # Show or set which repositories a credential covers (GitHub and similar)
     --set <patterns>
     --clear   # remove the repository scope, so only the org default reaches
@@ -308,6 +340,19 @@ quox vault update <id>   # Update a credential (interactive label/description fi
     --kind <kind>   # credential_kind to record on the credential, if the
     --credentials-file <path>   # JSON object of {field: value} for the credential
     --credentials-stdin   # read that same JSON object from stdin (never
+    --lease-required   # require an approved just-in-time lease for agents
+    --lease-max-minutes <n>   # longest lease that can be granted, in minutes
+    --lease-max-uses <n>   # most uses a single lease allows (needs
+```
+
+### quox brand
+
+- BrandQ: the org brand profile (facets, rules, layers); check copy against it
+
+```
+quox brand language <brand> [spelling]   # Show the brand language, or set its spelling (en-GB|en-US); a set spelling turns on the default.spelling check (switch it off with: rules <brand> disable defaul
+    --source <source>
+    --json   # print JSON
 ```
 
 <!-- /coverage-ref -->

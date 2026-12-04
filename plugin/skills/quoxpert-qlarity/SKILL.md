@@ -17,14 +17,17 @@ license: LicenseRef-SkillRights-Reserved-1.0
 
 # Qlarity
 
+> **`quox browser`** (Inspect + Act planes) is now a top-level group in the CLI built from main (seen in `quox --help`, 2026-11-28): load `quoxpert-browser` for it. Whether it is in a RELEASED quoxcli is unverified; `quox qlarity` below works either way.
+
 **Look at the page yourself, with a receipt.**
 
 Qlarity exists to stop two habits: guessing at runtime state from source, and
 asking a human to paste the console. If the answer lives in DevTools and would
 take two seconds to look up, look it up.
 
-It is the productised successor to the local `clarify-mcp` tool. **Both exist
-today.** Read "Which one to use" below before reaching for either.
+It is the productised successor to the local `clarify-mcp` tool, which was
+RETIRED on 2026-09-04 (deregistered; see "Which one to use" below for the
+history). Use `quox qlarity`.
 
 ---
 
@@ -54,6 +57,10 @@ quox qlarity allowlist              # which origins may be inspected
 quox qlarity inspectors             # the named reads available
 quox qlarity sessions               # open sessions for this org
 quox qlarity close <sessionId>
+quox qlarity origins list|add <origin>|remove <origin>   # THIS org's origins (add/remove = org admin)
+quox qlarity key rotate             # install admin + step-up PIN; mints a new qlarity service key
+quox qlarity console <url>          # one-shot: the page's console log
+quox qlarity network <url>          # one-shot: the page's network log
 
 # The one you will actually use: open, read, print, close.
 quox qlarity read <url> --inspector <name> [--selector <css>] [--json]
@@ -123,6 +130,11 @@ not a workaround.
 
 `quox qlarity eval <url> <script>` files a human approval and exits. It does
 not run the script.
+
+**Live status (checked 2026-11-13, ENQRYPT):** the deployed service is built with no HITL sink
+(`src/server.js:62` passes none to `createApp`), so `POST /sessions/:id/eval` returns 501
+`eval_unavailable` and nothing is filed. Never offer the owner an eval as a route to a capture
+(an org switch, a click) until that sink is wired; it cannot run, even with the owner's yes.
 
 There is no "read-only JS is fine" tier, because deciding whether an arbitrary
 script mutates is undecidable, and any regex or AST heuristic there is security
@@ -235,8 +247,9 @@ Update 2026-09-29 (pre-merge review recipe + its dead ends, session ORG-SWITCHER
 `http://localhost:8931` is allowlisted in the QUOX DEV org as the dist preview
 server for pre-merge review. To show a worktree build to qlarity: `npm run
 build` in the worktree, then `npx vite preview --port 8931 --host` there.
-WEBSITE preview (quox-website, quox#734, 2026-10-11): origin
-`http://<dev-box-ip>:4173` is allowlisted for QUOX DEV. In a website worktree:
+UPDATE 2026-11-15 (AGENT-SESSIONS): `http://<dev-box-ip>:4173` is NOT on the allowlist any more (`quox qlarity allowlist` shows quox.ai, app.quox.ai, localhost:3000/5173 and <dev-box>:3000 only; a read returns `egress_denied: not_in_allowlist`), and another session often holds port 4173. For a pre-merge website look, use the one-shot Playwright fallback from INSIDE the website worktree on a free port (`npx vite preview --host 127.0.0.1 --port 4188 --strictPort`), give every wait a timeout, read the shots at 1440 and 375, then stop the preview by its PID. Install with `npm ci --include=dev`: this box sets NODE_ENV=production, so a plain `npm ci` omits vite's React plugin and the build fails.
+WEBSITE preview (quox-website, quox#734, 2026-10-11; STALE since 2026-11-15, see the UPDATE above: 4173 is no longer allowlisted): origin
+`http://<dev-box-ip>:4173` WAS allowlisted for QUOX DEV (no longer). In a website worktree:
 `npm run build && npm run preview:proof` (vite preview, --host 0.0.0.0 --port
 4173 --strictPort), then `quox qlarity screenshot http://<dev-box-ip>:4173/<route>`.
 Use the LAN IP, never localhost (qlarity's container sees its own localhost).
@@ -256,6 +269,12 @@ governed interact verb (click/hover), so state-dependent UI (menus, switchers)
 cannot be captured short of approval-gated eval. Until #646 moves, interaction
 states need the local Playwright fallback, which is exactly the gap-then-fall-
 back the rules require you to file, not silently take.
+
+## Gotcha: authenticated SPA pages (added 2026-11-14, ROADY-2)
+- After `quox qlarity login <origin> --credential <c>`, every later `screenshot`/`read` must pass `--session <id>` (the id login printed). Without it qlarity opens a fresh, logged-OUT session and you capture the cookie banner over an empty shell.
+- The dashboard boots behind "Initializing QuoxCORE...": pass `--wait-for <css>` or `--settle 3000`, or `main` reads null and the shot is the boot loader. (This line used to say `--wait-until networkidle`; the Commands block above records networkidle timing out on the dashboard, 2026-10-07. Which holds today is unverified: prefer `--wait-until load` plus `--wait-for`.)
+- Use the origin the login actually landed on (dev dashboard is `https://localhost:3000`; plain http gets nginx "400 plain HTTP request sent to HTTPS port").
+- The login lands in the user's DEFAULT workspace. There is no `--org` yet (quox#1803), so data proven in a scratch org via `quox -p objeng-scratch` may not show; state which org the shot is in before calling it evidence.
 
 ## Gotcha: lazy-loaded content (added 2026-10-05, NOTESQ)
 `--settle <ms>` waits after navigation, not for your component. Lazy chunks on a busy box land later, so screenshots show skeletons. Use `--wait-for "<css of the element that proves the feature>"` (optionally `--wait-ms 2000-3000` for animations), and `--selector "<view root>"` to crop to the product and keep flapping footer status chips out of promo shots. A failed `screenshot` (e.g. ERR_CONNECTION_REFUSED) can leave its session open and hit the 3-session org cap: list with `quox qlarity sessions`, free with `quox qlarity close <id>` (quox#680).
@@ -283,3 +302,12 @@ Quox shows these one-line tips to users (`quox tips`). Know them so you can poin
 
 - **Inspect a live page**: `quox qlarity screenshot` (beta; shows when: qlarity)
 <!-- <<< tips <<< -->
+
+## Gotcha: running the qlarity test suite on offload (2026-11-14, ENQRYPT)
+The suite drives real Chromium. Run it as `quox offload --browser -- <test cmd>`: the first run on a worker installs the Chromium system libraries once (recorded per worker as +browser). A plain `quox offload` on a worker without them cancels every browser test (libatk-1.0.so.0 missing); never sudo-install the libraries by hand.
+
+## Gotcha: Node-side requests miss the dev loopback mapping (2026-11-16, ENQRYPT E6)
+In the dev compose, qlarity's Chromium reaches `localhost:3000` only through `--host-resolver-rules` (QLARITY_LOOPBACK_HOST). Anything sent from Node (`page.request`, `route.fetch`, `APIRequestContext`) does not see that mapping and hits the qlarity container's own loopback: `connect ECONNREFUSED ::1:3000`. A login can succeed while its follow-up call fails this way (org switch, qlarity#33). Server code that must talk to a page's origin sends it from inside the page (a fixed same-origin `fetch`). Also: under the guarded context's `context.route('**')`, a `redirect: 'manual'` 3xx reaches Playwright as `requestfailed net::ERR_ABORTED`, never a `response`, so its status number is not observable.
+
+## Gotcha: `screenshot --viewport` resizes AFTER the page loaded (2026-11-16, ENQRYPT E6)
+The screenshot route navigates at the session default (1280x720) and applies `--viewport` only just before the shot (app.js applyCaptureGeometry). An SPA that picks its layout at first load (NotesQ: agent dock open where it docks, closed on a phone) is captured as a RESIZED DESKTOP page, not a phone load: the E6 375px shot showed the agent covering the note while a real phone load starts it closed. For a true phone capture the session has to be created at phone size. Login-time `--viewport 375x812` / `--device` sits on branch session/enqrypt-qlarity-login-viewport and is NOT on main: `quox qlarity login --help` today (2026-12-04) lists only `--credential` and `--login-path`. Until it lands there is no true phone-load capture; say so rather than shipping a resized shot. Never report a phone layout defect from a resized capture without checking first-load behaviour.

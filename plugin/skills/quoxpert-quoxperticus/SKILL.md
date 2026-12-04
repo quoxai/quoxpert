@@ -81,6 +81,7 @@ enforces hold-is-the-voice):
 ```
 quox dev supervisor enable|disable|status|install|uninstall
 quox dev supervisor turns                                 # witnessed turn receipts (outcome/cost/session)
+quox dev supervisor run                                   # foreground: poll the slot and answer new owner messages headlessly
 ```
 Attach a live session AS the resident (adopt its prompt/tools/memory, work witnessed
 under its identity): that is `quox agent attach quoxperticus ...` and is covered by

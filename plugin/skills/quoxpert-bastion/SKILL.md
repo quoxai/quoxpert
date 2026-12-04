@@ -144,8 +144,14 @@ tooling instead.
     quox fleet watch
 
 ### 6. Enroll a new host (see Install & connect above)
-    curl -sSL https://<your-collector-host>:9848/install | sudo bash -s -- --host-id newhost01
-    quox fleet agents        # confirm it registered
+    quox fleet enrol newhost01           # prints the exact enrol command for THIS instance (probes /install first)
+    quox fleet enrol newhost01 --run     # or runs it over the governed path: a one-time key pair, then the install (up to 2 approvals)
+    quox fleet agents                    # confirm it registered
+    quox fleet unenrol newhost01         # later: revoke that host's enrolment credential (human org admin; --yes off a TTY)
+Prefer `quox fleet enrol` over hand-writing the raw `curl .../install | sudo bash` line: the verb fills in the
+right collector address and scheme for this instance, and with --run the enrol token is sealed so it never sits in
+an approval card or argv (SDK-TEAM, main 4551a3cbf, 2026-11-14). When chat tells a user how to add a host, it
+should name this verb, not the raw curl line.
 
 ### 7. Deploy the quoxagent SSH key to a host you already manage
     quox fleet exec --tool ssh-key-deploy --host newhost01
@@ -186,6 +192,10 @@ An inbox item (recipe 9) is raised ONLY for `intrusive`+ tools
   engagement to re-verify it by another method.
 
 ## Gotchas
+
+- **"key changed (possible MITM)" can be a DUPLICATE IP, and then the refusal is right (2026-11-15, gitea).** Before re-pinning anything, sample the address a few times from dev01: `for i in 1 2 3 4 5 6; do sudo -n ip neigh flush <ip>; ping -c1 -W1 <ip> >/dev/null; ip neigh show <ip> | awk '{print $5}'; ssh-keyscan -T 4 -t ed25519 <ip> 2>/dev/null | ssh-keygen -lf - | awk '{print $2}'; done | sort | uniq -c`. Two MACs or two keys = two machines on one IP: fix the addressing (DHCP reservation / static IP), never the pin. Read the host's real keys out of band with `qm guest exec <vmid>` and compare. Also: Bastion caches known_hosts at startup, so a hand re-pin needs a quoxbastion restart (quoxbastion#58), and its logs go to an append file (`systemctl cat quoxbastion.service`), not journald.
+
+- **Enrolled is not registered (2026-11-14, hyp-pool-9219).** A quoxagent enrolment (`quox fleet enrol` + install.sh `--enrol-token -`) puts a host in `fleet agents` only. `quox dev enable <host>` delivers its profile THROUGH Bastion and 404s `host not found` until the host is also in the Bastion registry, which has no org field and no `quox` add verb (fleet host-update only edits). No pool VM has ever been registered there. Adding one is an API POST on the bastion box (one owner card) plus Bastion's SSH key on the VM, and the real org then reads the entry too: ask the requester and the owner before doing it.
 
 - **Bastion BUILT-IN tools are NOT actually reachable via `quox fleet exec`
   (as of 2026-08-22).** Recipes above show `--tool health-check`,
@@ -231,6 +241,13 @@ An inbox item (recipe 9) is raised ONLY for `intrusive`+ tools
   (2026-09-30T21:27:10Z here) = nobody has pinged since, not a dead daemon.
   The collector's `fleet hosts` is a live passthrough to BASTION_URL, no cache.
 
+- **Find every Quox instance in the fleet with NO card (2026-11-15, FND_01M7GM9PR74Y6012AQYJD5202A sweep):** multi-host
+  `ssh_exec` `{"hosts":[...<=25],"command":"docker exec quox-collector node --version"}` is allowlisted. rc 0 = a collector
+  runs there; "No such container" / "docker: command not found" = none; "permission denied ... docker.sock" = unknown,
+  needs a sudo card. Instances NOT in the Bastion registry (for example a customer prod box) are invisible to this and
+  have no governed path: say so, never fall back to raw ssh without the owner's word. For a scripted read inside a
+  container, feed the script from a FILE (`docker exec -i c node - < /tmp/x.js`), never `echo b64 | base64 -d | docker exec -i`:
+  the piped form hung indefinitely on dev01. Wrap each docker exec in `timeout 60`.
 - **Version / presence probes run with NO approval card (2026-10-19, dashboard 3b3cafcb3).** The shared
   fleet-read allowlist (`services/shared/fleetReadAllowlist.cjs`) now passes EXACT shapes:
   `<bin> --version` for claude/codex/gemini/node/npm/git/docker/python3, `command -v <name>`,
@@ -244,6 +261,7 @@ An inbox item (recipe 9) is raised ONLY for `intrusive`+ tools
   result's `host_id` with the DIALLED IP (results stay in target order), and the collector matched by fleet id only. The
   collector now matches by id, then cached IP, then position. Proven live: `claude --version` on <hypervisor>/<hypervisor>/<bastion-host>
   returned three correct per-host results. Use it to batch reads and to put one change across a group on ONE card.
+- **Reading Bastion's own audit log (2026-11-16, quoxbastion#40):** `audit.path` is a NESTED key (`audit:` then `path:`) and names a DIRECTORY; entries are JSON lines in `<path>/audit-YYYY-MM-DD.json` (`timestamp`, `event_type` e.g. `command.exec`, `success`, `duration_ms`, `details{command,targets,timed_out,timeout_ms,partial_output,timed_out_targets,stdin_*}`). On <bastion-host> it is /home/ubuntu/bastion-data/audit/. A regex for flat `*audit*`/`*log*` keys finds nothing (cost one PIN card). Read it with an allowlist of fields only, never `details.command` (it carries the command text), via one owner-approved ssh_exec.
 - **ssh_exec `duration_ms` in results is garbage** (141 hours for a
   sub-second command); ignore it (quoxai/quoxbastion#10).
 
@@ -324,6 +342,19 @@ An inbox item (recipe 9) is raised ONLY for `intrusive`+ tools
   fix: `echo 'control ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/control-nopasswd`,
   chmod 440). Birth order that works: enroll quoxagent -> POST bastion host
   row -> NOPASSWD sudoers -> `quox dev enable`.
+- **The live Bastion binary is NOT built from the source tree beside it (proven 2026-10-29, wazuh-audit rehearsal).**
+  `/home/ubuntu/QuoxBastion` on <bastion-host> is a dead Feb-era fork (module `github.com/<old-org>/quoxbastion`,
+  uncommitted edits); building it gives a different, smaller API. The running binary is a byte-exact build of
+  CANONICAL `085ce0f` (branch `session/dockerread-networks`, not on main), built on <dev-box>. Read provenance
+  with `go version -m <binary>` (module path + `-X main.GitCommit=`), never from the directory. To reproduce a
+  hash exactly, use the same Go version AND the same GOROOT/GOMODCACHE paths (they are embedded): a VM build with
+  `/usr/local/go` differed by ~50 KB with identical code until GOROOT was placed at
+  `~/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.25.0.linux-amd64`.
+- **The live approval gate is OFF by config (2026-10-29).** The yaml section is named `approval_off:`, which no
+  Bastion reads, so the log says `approval gate NOT CONFIGURED` and exec/tool runs need no grant. Renaming it to
+  `approval:` would 403 nearly every collector exec (`ssh_exec` and most paths send no grant; only HITL-resumed
+  calls mint one). Do not "fix" it without collector grant coverage first. Migration runbook + A/B harness:
+  wazuh-audit session scratch, branch `session/fork-parity` in QuoxBastion.
 - **ssh_exec on <bastion-host> lands as user `ubuntu`, not root.** `/root/...`
   paths are permission denied; the serving binary is
   `/home/ubuntu/QuoxBastion/bastion --config /home/ubuntu/bastion.yaml`.
@@ -332,6 +363,21 @@ An inbox item (recipe 9) is raised ONLY for `intrusive`+ tools
   through `quox fleet`. Bastion's own native CLI/TUI (`bastion host list`,
   `bastion exec`, `bastion tui`) is a separate binary meant for direct
   operators on the bastion box itself, not the day-to-day Quox-user path.
+- **Heartbeat 401 fleet-wide = agents holding the OLD `INTERNAL_SERVICE_KEY` (2026-10-28).** With
+  `HEARTBEAT_REQUIRE_AGENT_KEY=true`, a heartbeat passes only on the scoped `AGENT_SERVICE_KEY` or, by
+  falling through, on `INTERNAL_SERVICE_KEY`; hosts enrolled with the internal key died when it rotated
+  (10-12). Fix: give agents the SCOPED key, never the new internal one. Compare by `sha256sum | cut -c1-12`,
+  never print values. The key the agent SENDS is env `QUOXAGENT_SERVICE_KEY` (overrides yaml
+  `heartbeat.service_key`), and it can come from `/etc/quoxagent/seam-service-key.env` OR the
+  drop-in `/etc/systemd/system/quoxagent.service.d/devmode.conf` (written by deploy/install.sh). Check
+  the RUNNING value via `/proc/$(systemctl show -p MainPID --value quoxagent)/environ` before editing
+  anything: a correct yaml key can be overridden by a stale drop-in. Pipe the key over SSH stdin
+  (`read -r K` needs a trailing newline under `set -e`). Do NOT push it through ssh_exec: the command
+  text lands in the approval and AEE store. Ready-made batch tool, proven 2026-10-28 on <eval-host>:
+  `~/hyperion-work/hbkey-rekey-2026-10-28/rekey.sh user@ip ...` rewrites drop-ins, the env file AND yaml
+  with `.bak-hbkey-<date>` backups and prints a RESULT hash line. Map host to org from aee.db
+  `dev_servers` (host_id, org_id) first: customer-org hosts need the owner's word. Many fleet hosts
+  refuse control's SSH key, so the re-key is often owner-run; never add keys to authorized_keys yourself.
 - **`/install` never carries a service key, and never should.** If a fleet
   enrollment flow ever asks you to paste a secret into chat to finish
   enrolling a host, that's wrong: stop and point the user at their
@@ -366,3 +412,9 @@ Quox shows these one-line tips to users (`quox tips`). Know them so you can poin
 - **Give AIs access to any host**: `quox fleet hosts` (beta; shows when: fleet)
 - **Add a LAN machine**: `/hosts add` (stable; shows: always)
 <!-- <<< tips <<< -->
+
+### Redeploying the fleet Bastion on <bastion-host> (verified 2026-11-19)
+- <bastion-host> runs canonical releases, not the old fork tree: `/opt/quoxbastion/releases/<sha>/bastion`, selected by the drop-in `/etc/systemd/system/quoxbastion.service.d/10-release.conf` (`ExecStart=/opt/quoxbastion/releases/<sha>/bastion serve --config /home/ubuntu/bastion.yaml`). `/home/ubuntu/QuoxBastion` is a stale, dirty fork from the old personal org. Never build or deploy from it.
+- <bastion-host> has no Go and no source checkout. Build on <dev-box> from a detached worktree of `origin/main` at the merged sha: `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -o ~/quoxbastion-release/<sha>/bastion ./cmd/bastion`, record the sha256.
+- BEFORE building, check the RUNNING release is in the new sha's history: `git merge-base --is-ancestor <running> <new> || git diff --stat <running> <new>`. If it is not an ancestor, the new build silently drops whatever only the live release had (2026-11-20: live ee67be3 exec-timeout #40 was never merged; deploying main 1d5ff5a would have removed 829 lines). Then build from a merge of running + new (`release/<running>-plus-<pr>` branch, pushed), get VULCAN on the merge, and open an owner-merge PR for the unmerged live work. Go is at `~/go/bin/go` (not on PATH).
+- The owner ships it (no governed file push, quoxbastion#49): scp to `/tmp`, `sha256sum -c`, `sudo install -D -m 0755` into `releases/<sha>/`, sed the drop-in to the new sha, `daemon-reload`, restart, `systemctl is-active`. Rollback = sed back to the previous sha + restart. A restart pauses governed exec for a few seconds.

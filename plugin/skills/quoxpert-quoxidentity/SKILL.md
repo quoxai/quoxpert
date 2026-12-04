@@ -54,6 +54,7 @@ quox agent detach <agentId> --handoff-text "<state, open threads, next moves>"
 ```
 
 - The `<agentId>` argument is required; attach fails without it.
+- "Is anyone using / attached as agent X, and may I take it on?" is `quox agent attach-status <agentId>`: it reports the active lease (null = nobody attached) and your own attach grant (`my_grant`). Not `quox sessions`, the agent directory or reach.
 - Run attach inside the Claude Code session that should take the identity; for a shell-less client use QuoxMCP instead (see `quoxpert-mcp`).
 - If the user is not allowed to attach, an org admin runs `quox agent grant-attach <agentId> <userId>`.
 
@@ -120,6 +121,30 @@ semantics unchanged, and a takeover ends the whole tree). Contract:
 - GOTCHA: `session_label` came from a stale `$QUOX_STREAM`; pass `--label` or
   rely on the Claude session-name default once the fix lands.
 
+## Your sessions: see, peek, go in, end, come back (AS-3 to AS-6, main b6d8e2107 onward, refreshed 2026-11-14)
+
+Four words, identical in the CLI and Quoxon (`quox sessions X` == `/sessions X`):
+```
+quox sessions                   # working / waiting / idle, plus an Off group of closed sessions
+quox sessions peek <name>       # last lines of its screen, read only (never types, never focuses)
+quox sessions connect <name>    # go in; a closed one resumes its whole conversation after a y/N (loose: wazuh finds WAZUH-AUDIT)
+quox sessions kill <name>       # end the process; conversation + address kept (alias: stop)
+quox sessions all               # also lists agents that are off and older Off rows
+quox sessions connect 3         # rows you can act on are numbered: connect|peek|kill <n> (d215ba1c6)
+quox sessions connect           # no name: a numbered pick list, "Which one?"
+```
+- `connect` is the verb for going INTO a session (owner 2026-11-18, quox-dashboard 847322e71). `sessions attach <name>` still works as an alias, but 'attach' now means agent identity only: `quox agent attach <agent>` and `quox sessions attach <name> --as <agent>` (ask a running session to attach as an agent).
+- connect and peek take loose names: any case, then a unique prefix or name part of a live session; several matches are named and asked about, never guessed.
+- `<name>` resolves in order: session name, agent id, agent display name, bound slot (`vulcan`, `forge`, `VULCAN` all work).
+- In Quoxon chat, "what is X doing" offers `/sessions peek X` (may run on y); "peek at X" shows it at once; "connect to X" / "connect to the X session" / "open the X one" offer `/sessions connect X` (always asks; `/session connect X` and `/session peek X` work too); "connect to the X session or create one if it's not already running" offers connect when X is live, else `/sessions start X --as <agent>`. "go into X" still offers `/sessions attach X`. `/say X` and `/poke X` take the same names.
+- Coming back out: the session bar on every start and attach reads `Ctrl-b d or /session exit · back to Quoxon`. `/session exit` is a quoxpert command (installer: `/session exit`; plugin install: `/quoxpert:session exit`); Ctrl-b L when Quoxon itself runs inside tmux.
+- Numbers: a number never goes with `--yes` (no script can stop the wrong row), it re-resolves against a fresh listing at action time, and `=3` reaches a session literally named 3.
+- Attach and kill are human-only: an agent login is refused before any y/N (CLI 3e375152e, Quoxon). On a terminal with a person's profile on the box, the CLI offers `Do it as you (<human>)? [y/N]` and re-runs as them (the verb still asks its own y/N); Quoxon in an agent window offers "Restart as you and go into X?". Scripts and agent tools are always refused. Agents use `peek` and `/say`.
+- Every go-in, resume and stop stores one witnessed `quox.session.attach|resume|stop` AEE envelope, sender stamped server-side as the real caller (`quox aee query --intent quox.session.stop`).
+- Resume refuses: a session id that is not a UUID, a folder that no longer exists ("Cannot resume NAME: its folder <cwd> is gone."), a conversation live in another session.
+- Sessions live in tmux `quox-<NAME>` on the default server. Never drive another person's live session with raw tmux; use these verbs. For your own tests, use a throwaway session name and a private `tmux -L` socket.
+- Maturity and gaps: `quox-dashboard/docs/STATUS_AND_LIMITS_AGENT_SESSIONS.md`.
+
 ## Governance (why the identity holds up)
 
 - Every platform action is witnessed `from=agent.<id>` in AEE/WARD.
@@ -158,6 +183,8 @@ semantics unchanged, and a takeover ends the whole tree). Contract:
   machine the wrapper's cert wiring has to be in place first.
 - **Attaching needs a per-agent grant** unless you are the org owner/admin. If
   `attach` refuses, an admin runs `quox agent grant-attach <agentId> <userId>` once.
+
+- **`detach --lease <id>` does NOT target that lease while a local kit exists (SCOUT 2026-11-23).** A retried `quox agent attach` whose kit fetch timed out leaves the first lease active and prints `quox agent detach <agent> --lease <id>` to release it. Running that while the second attach's kit is installed releases the LOCAL (new) lease instead, silently detaching you. `--lease` is only honoured when there is no local attach kit. Leave the stale lease to expire on its own (or detach it before re-attaching), and re-check `quox agent attach` output after any detach.
 
 ## Reach for it first, and leave it better than you found it
 

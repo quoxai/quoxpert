@@ -41,11 +41,14 @@ a plugin they've built.
   ./quox-signing.key` signs the built `.quoxplugin` and bundles a
   `signature.json` into it. An org can register trusted signing keys
   (`quox plugin trusted-keys`) so only plugins signed by a key it trusts
-  install without a warning.
+  install without a warning. An org admin can also revoke a signer key or a
+  single bundle digest (`quox plugin revocations`): a revoked plugin cannot be
+  installed and stops loading on the next page load.
 - **Licence generation.** `node scripts/generate-license.js --plugin
   my-plugin --customer "Acme Corp" --expires 2027-12-31 --key
   ./quox-signing.key` produces a per-customer, time-bound licence file tied
-  to the same signing key.
+  to the same signing key. `quox plugin licence <pluginId>` shows whether a
+  plugin is licence governed and entitled for the active org.
 - **Manifest marketplace fields.** The manifest schema already has
   `heroGradient`, `accentColor`, `badge`, `testimonials[]`, and
   `marketingPoints[]`, ready for a future storefront to render, even though
@@ -102,7 +105,9 @@ how it actually ships today.
   `cli/test/version.test.js` (including regexes like `/^0\.3\.0 /`, which a plain `grep 0.3.0` misses;
   grep `0\\\.3\\\.0` too). Leave `whatsnew.jsonl` `since` fields alone: they are history.
 - **LOOSEN-GUARD refuses the bump**: changing a pinned version literal in a test counts as loosening, and
-  there is no skip. File `quox ask --session <NAME> --yn --high-risk` listing every flagged line (run
+  there is no skip. File `quox ask loosening --paths <files...> --justify "<why it is safe>" --why "<every flagged line>"`
+  (the dedicated loosening card: yes/no, PIN, repo-relative paths; the older `quox ask --yn --high-risk --justify` shape
+  still exists) listing every flagged line (run
   `node scripts/guards/check-test-loosening.mjs --staged --strict --msg-file <f>` first to get the full
   list), then commit with the `Loosening-Approved:` and `Loosening-Attestation:` trailers after a human
   PIN-approves it. Budget for that round-trip.

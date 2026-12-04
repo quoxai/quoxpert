@@ -78,12 +78,20 @@ turn, or wants to install/connect/troubleshoot QuoxMCP.
 
 ## Install & connect
 
-Two paths, pick by client. **Never ask the user to paste a service key, org ID,
+Pick by client. **Never ask the user to paste a service key, org ID,
 or user ID into the chat conversation**: these are secrets/identifiers that
 belong in a config file or a native OS install dialog. Tell the user *where*
 to find them; do not collect them yourself.
 
-### Claude Desktop: `.mcpb` bundle (recommended)
+### Claude Desktop: personalised bundle (recommended, 2026-11-28)
+
+`quox mcp bundle [--out <path>] [--label <text>] [--days 1..90] [--collector-url <url>] [--force]`
+downloads a personalised `quoxmcp.mcpb` with a NEW personal MCP token already
+embedded (written 0600, never printed). Treat the file as a secret: anyone
+holding it acts as the user over MCP until the token expires or is revoked
+(`quox mcp token revoke <id>`). Never commit or share it.
+
+### Claude Desktop: generic `.mcpb` bundle
 
 Download `quoxmcp.mcpb` from `https://github.com/quoxai/quoxmcp/releases` and
 double-click it. Claude Desktop opens a native install dialog. The real field
@@ -94,9 +102,9 @@ required-looking fields; the manifest is ground truth):
 | Field | Required | What to enter |
 |---|---|---|
 | Collector URL | yes | Base URL of the QuoxCORE collector, e.g. `http://your-quox-host:9848` |
-| Service Key | yes (sensitive) | `INTERNAL_SERVICE_KEY` from the QuoxCORE `.env` or dashboard settings |
+| Personal MCP token (field `service_key`) | yes (sensitive) | A personal `qmcp_...` token: `quox mcp token create` or dashboard Settings, MCP credentials. NOT the instance's `INTERNAL_SERVICE_KEY` (quoxmcp warns at startup if the key is not `qmcp_`, because a service key carries the whole instance's authority) |
 | Organisation ID | yes | The user's org ID, find it in the dashboard profile |
-| User ID | yes | The user's user ID, find it in the dashboard profile |
+| User ID | no | The user's user ID; empty runs as an org-scoped service context |
 | Agent ID | no (default `quox`) | RBAC identity; `quox` = full tool set, specialist IDs (`sentinel`, `cipher`, `nova`…) get subsets |
 
 Restart Claude Desktop; `quox` appears in the 🔌 tools menu. Verify by asking
@@ -114,7 +122,7 @@ operational prompt.
       "env": {
         "QUOX_AGENT_ID": "quox",
         "QUOX_SESSION_ID": "",
-        "QUOX_SERVICE_KEY": "your-service-key",
+        "QUOX_SERVICE_KEY": "qmcp_your-personal-token",
         "QUOX_COLLECTOR_URL": "http://127.0.0.1:9848",
         "QUOX_ORG_ID": "your-org-id",
         "QUOX_USER_ID": "your-user-id"
@@ -124,9 +132,11 @@ operational prompt.
 }
 ```
 
-`QUOX_SERVICE_KEY` (or its fallback `INTERNAL_SERVICE_KEY`) and the org/user IDs
-live in the QuoxCORE `.env` on the collector host or the dashboard profile page.
-Point the user there, don't collect the values in chat.
+Put a personal `qmcp_` token in `QUOX_SERVICE_KEY` (mint it with `quox mcp token
+create`; the raw value shows ONCE). The org/user IDs are on the dashboard
+profile page. Point the user there, don't collect the values in chat. An
+instance-wide service key still works but is the wrong default: it gives the
+client the whole instance's authority.
 
 If a process ALSO shells the `quox` CLI (not just this MCP server), a bare
 `QUOX_SERVICE_KEY` loses to any stored login in the shared config — set
@@ -222,19 +232,23 @@ the exact tools to call and the report structure to produce, so Claude doesn't
 need to improvise the playbook.
 
 ### 6. Per-user MCP token / identity issuance
-QuoxMCP doesn't issue its own tokens: it forwards `QUOX_SERVICE_KEY` (a
-deployment-wide service key) plus `QUOX_ORG_ID`/`QUOX_USER_ID` (per-user
-identifiers) on every collector request. All three live in the user's
-QuoxCORE `.env` or dashboard profile. There is no separate "MCP token" to mint;
-attribution in the audit trail comes from the org/user IDs in the MCP config,
-not from a per-session credential.
+Personal MCP tokens exist (verified from `quox mcp token --help`, 2026-11-28):
+- `quox mcp token create` mints a `qmcp_...` token for the active org; the raw
+  value is shown ONCE; expiry 90 days unless `--days` is lower.
+- `quox mcp token list` shows id, label, created, last used, expiry, revoked
+  (never a value); `quox mcp token revoke <id>` takes effect at the collector
+  at once.
+- `quox mcp bundle` mints a fresh token straight into a Claude Desktop bundle.
+QuoxMCP forwards the token as `QUOX_SERVICE_KEY`; a `qmcp_` key makes the
+collector act as that user and org (quoxmcp `lib/validate.js` keyKind). Any
+other value is treated as an instance service key, and server.js warns.
 
 ### 7. Troubleshoot "tools: none" / empty tool list
 Root causes, in order of likelihood:
 1. **Collector unreachable**: `QUOX_COLLECTOR_URL` wrong or collector down.
    Check `~/Library/Logs/Claude/mcp-server-quoxmcp.log` (macOS) or
    `%APPDATA%\Claude\Logs\` (Windows) for a connection error at startup.
-2. **Service key rejected**: wrong or missing `QUOX_SERVICE_KEY`/`INTERNAL_SERVICE_KEY`.
+2. **Service key rejected**: wrong or missing `QUOX_SERVICE_KEY`/`INTERNAL_SERVICE_KEY`, or a personal `qmcp_` token that expired or was revoked (`quox mcp token list`).
    The collector returns 401 before QuoxMCP ever sees a tool list.
 3. **`agent_id` has zero tool assignments**: a custom/specialist `agent_id`
    with no RBAC grants returns an empty array validly, not an error. Compare

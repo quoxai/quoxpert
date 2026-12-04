@@ -23,6 +23,10 @@ Quox (product name for the QuoxCORE platform) is a **governed multi-agent operat
 |---|---|
 | Understand the platform, concepts, service topology, "where does X live" | `quoxpert-core` |
 | Drive Quox from the terminal (`quox` CLI + TUI): agents, workflows, chat, HITL, fleet, governance | `quoxpert-cli` |
+| Use or advise on the Quox TUI (bare `quox`): which slash command does X, approvals + PIN flow, `/mode plan`, `/proof`, slots and rooms from the TUI, keys, rows, extensions, why a card appeared | `quoxpert-tui` |
+| Run a governed agentic loop (QLoop: an objective handed to `claude -p` / `codex exec` on a dev server, witnessed per turn) | `quoxpert-qloop` |
+| Claim a durable session address, post/read/steer slot messages, the slots deck (QuoxSlots, `quox slot`) | `quoxpert-quoxslots` |
+| Run or debug Quox Discord Pro (`quox discord`: bindings, modes, gaps, health) | `quoxpert-discord` |
 | Wield Quox's tools from inside Claude via QuoxMCP (install + the 130+ RBAC-gated tools) | `quoxpert-mcp` |
 | Build, run, or inspect workflows (quoxflow: nodes, AOCL pipeline, triggers, objectives, skills) | `quoxpert-flow` |
 | Operate the agent fleet + governed SSH execution (QuoxBastion + quoxagent) | `quoxpert-bastion` |
