@@ -40,6 +40,10 @@ Stream: QuoxPlan `LUCID` (#517). Honest maturity: `docs/STATUS_AND_LIMITS_LUCID.
 | Orient at session start, or "what needs me" | `quox sitrep` (also `--agent`, `--json`, `--spoken`, `--markdown`; never moves the cursor). Skill: `/sitrep` |
 | Answer "sitrep" in a slot or Discord | `quox sitrep --markdown \| quox slot say <slot> - --session <S>` (owner 2026-10-17: never post the spoken paragraph to chat) |
 | Since I last looked | `quox lucid` or `quox lucid since-last` (advances the cursor; `--no-advance` to peek), `quox lucid since 3h` |
+| The short brief, goals first | `quox lucid brief` (`--detail 1..3`, `--spoken`, `--json`; never moves a cursor) |
+| Goals and the World Model | `quox lucid goals` (alias `world`): list (`--kind`, `--proposed`, `--archived`), `add`, `link`, `show`, `history`, `change`, `confirm`, `archive`, `restore`, `export`, `erase` |
+| SHADOW insights | `quox lucid insights` (`show`, `feedback <id> useful\|not-useful\|wrong`, `accept`/`reject <id> <goalId>`, `status`): what LUCID would tie to your goals vs what it tells you today |
+| Session activity (hook use) | `quox lucid event --session <S> --activity waiting --ask "..."`: what the session hook sends (normally the hook, not you, runs it) |
 | One item, full account | `quox lucid why <ref>` |
 | What can I do about it | `quox lucid do <ref> <measure_id>` |
 | One area | `quox lucid area <name>` |

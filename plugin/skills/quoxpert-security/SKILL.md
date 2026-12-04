@@ -118,6 +118,12 @@ quox engagement report-finding <id> <targetValue> <title> <description> [--sever
 quox engagement findings <id>
 quox engagement verify-finding <findingId> <confirmed|refuted> --reason <text>
 quox engagement resolve-finding <findingId>                              # mark a (confirmed) finding remediated; refuses a refuted one
+#   ORDER: put the live evidence in verify-finding --reason FIRST, then resolve. verify-finding on a RESOLVED finding
+#   silently re-opens it to confirmed (quox#1612, 2026-11-07); there is no evidence-only verb.
+#   FULL ORDER for a fixed finding (VULCAN 2026-11-30, quox#2045): (1) verify-finding confirmed --reason "<original defect
+#   + the live re-probe on the RUNNING build, with a same-org control>"; (2) reconcile <FND> --link <FND>=<fix sha> (records
+#   fix_commit + fix_state deployed; it REFUSES a resolved finding as 'not open'); (3) resolve-finding. resolve-finding takes
+#   no evidence, so resolving first leaves fix_commit '-' and an unpublishable row.
 quox engagement discover-ports <id> <hostTarget> [--add]                 # httpx over a curated port set; --add registers each live endpoint as a verified url target
 quox engagement report <id>                                             # download the engagement report (targets, tools, findings) as PDF
 quox engagement issue <findingId>                                       # raise a finding as a GitHub issue (honest no-op if GitHub unconfigured; skips re-filing)
@@ -125,7 +131,15 @@ quox engagement sync-issues <id>                                        # reconc
 quox engagement propose <findingId>                                     # propose a finding as a QuoxPlan note (default stream QUOX-SECURITY, #438)
 quox engagement schedule                                                # recurring scan schedules (re-run a tool on a fixed cadence)
 quox engagement set-gripe-target <id> [--repo <owner/name>] [--clear]   # route findings filed from this engagement to a customer repo/token (--clear = platform default quoxai/quox)
+quox engagement regrade-finding <findingId> <info|low|medium|high|critical> --reason <text>   # re-grade severity; reason required
+quox engagement reconcile [findingId] [--link <findingId>=<owner/repo#N|#N|sha>] [--dry-run]  # resolve only when the issue is closed AND the fix is deployed in the running build; a critical never auto-resolves
+quox engagement reconciliations <findingId>                             # the reconciliation audit trail of one finding
 ```
+
+Trust layer (separate group, `quox trust`): `audit [--json]` runs every
+trust-layer check now (stored for the org, WARD-witnessed; `audit history`
+lists past runs), `keys` (the signed key set), `ward-format` (the WARD chain
+hash version: show, set), `signer` (instance admin: signer mode, status, log).
 
 **Typical flow:**
 

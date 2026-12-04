@@ -36,6 +36,7 @@ Announce yourself when operating it (QuoxGlyph grammar): `Ⓠ QUOX │ <verb obj
 ## Quick answers (chat asks that were missed)
 
 - **Which workspaces may run loops inside the server (core-local)?** `quox loop core-local list` (instance admin). Grant or revoke with `quox loop core-local add <orgId>` / `quox loop core-local remove <orgId>`. The verb exists on current main (`core-local` is a subcommand of `quox loop`).
+- **Watch a URL for 5 minutes / keep an eye on a page / check it every minute for N minutes:** there IS a way, it is a cadence loop. Easiest: say it in plain words in chat or the TUI ("keep an eye on <url> for 5 minutes") and accept the loop offer. From the CLI: `quox objective create "Watch <url>" --execution-mode loop --capability-scope WebFetch --until "5 checks done" --every-seconds 60 --max-duration-ms 300000` (a loop always needs its before_start approval: `quox objective checkpoints`, then `quox objective approve-checkpoint`). Follow it with `quox loop status <id>` / `quox loop watch <id>`. Details in "Run until done, on a cadence" below.
 - **Status of a loop:** `quox loop status <id>`, never bare `quox status` (that is platform health). List loops with `quox loop list`.
 
 ## The shape end to end
@@ -91,6 +92,8 @@ quox objective create "<goal>" --execution-mode loop --loop-backend claude \
 # loop mode ALWAYS requires a before_start approval:
 quox objective start <id>            # returns a checkpoint
 quox objective approve-checkpoint <id> <checkpointId>
+quox objective get <id>              # tasks, checkpoints, state; `quox objective list` for the org
+quox objective archive <id>          # ENDED objectives only; hidden, never deleted (a person only: owner or org owner/admin)
 ```
 Service-to-service (what the proof runs use), tasks on :3104 with `X-Service-Key` +
 `X-Org-Id` (+ `X-User-Id`): `POST /api/objectives` with `execution_mode:'loop'`,
@@ -247,6 +250,51 @@ and you should always set caps.
 For a declarative, server-judged "keep going until X", use a DAG objective with
 `goal_condition`: after each round `services/tasks/lib/goalEvaluator.js` asks the LLM whether the
 goal is met, and `dagUtils.js` re-observes and decomposes more tasks if not (bounded cycles).
+
+## Run until done, on a cadence, with a verifiable DONE (2026-10-26)
+
+A loop used to end the moment the model's reply ended. Now a loop with a done criterion is DRIVEN by the runner,
+turn after turn (same conversation, `--resume`), so "until X" and "every minute for 5 minutes" work:
+
+    quox objective create "Make six files" --execution-mode loop --capability-scope Read,Write,Glob \
+      --until "all six files exist" --max-iterations 8 \
+      --done-file f6                 # optional: the runner checks it itself, a DONE claim without it is rejected
+    quox objective create "Watch /health" --execution-mode loop --capability-scope WebFetch \
+      --until "5 checks done" --every-seconds 60 --max-duration-ms 300000
+
+- The model ends each turn `DONE: <evidence>` or `NEXT: <what next>`; no DONE = the runner starts the next turn.
+- `--max-iterations` counts TURNS here. Hitting it without DONE ends `completed_with_errors`
+  ("stopped at turn limit before the goal was met"), never a clean completed. A cadence loop (`--every-seconds`) that
+  runs out its `--max-duration-ms` is the time box doing its job: completed.
+- `--every-seconds` 30-3600: the runner waits (durable; a tasks restart resumes a waiting loop). Never ask the model to sleep.
+- Every loop has ONE durable workspace (cwd of every turn, survives restarts); `quox loop status <id>` prints it.
+  `--workspace NAME` (a name, never a path) lets a follow-up loop reuse the files. `--done-command "test -f f6"` must be a
+  command the loop's own scope lets it run.
+- A turn that dies is retried once after 10 s; the failure names the cause (exit code, stderr, spawn error).
+- Claude backend, core-local proven; fleet hosts run the same driver but have no workspace/verification yet.
+- From chat: "as a loop ... every minute for 5 minutes" is a loop with cadence (not a schedule): chat maps it to
+  `every_seconds` + `constraints.max_duration_seconds`. Proof: `~/quoxon-work/journeys/qloop-runner-semantics.md`.
+
+(This supersedes the "no machine-checked exit condition" section below for loops that carry `--until`; `--goal-condition`
+alone is still only prompt text.)
+
+## Wait for an email (mail watch, 2026-10-26)
+
+Natural ask in chat, no "loop" needed: "sit and watch and wait for an email from Sam at <vendor> that should arrive at my
+you@example.com inbox". Chat offers a plain "keep going" card; yes creates a loop with scope `mail_search, send_notification`
+only, `every_seconds` 60, a 2 hour box (8 hours is the wish, 2 hours is the engine cap, the card says so) and
+`done_check [{"kind":"mail_arrived","from":"Sam at <vendor>","account":"you@example.com"}]`.
+
+- `mail_search {from?, subject?, since?, account?, limit}` is a READ ACTION the runner performs through the collector's
+  governed `inbox_accounts` + `inbox_search`: sender, subject, received time, 160 char snippet. Never a body or attachment.
+  No approval card. It only sees mail InboxQ has already SYNCED (scheduler tick, `quox mail sync <id>` to force one).
+- `mail_arrived` is verified by the RUNNER, not the model: it polls the mailbox every cadence WITHOUT a model turn, counts
+  only mail dated after the loop started (2 min grace), and on a hit gives the model ONE final turn to send
+  `send_notification {channel:"inbox",recipient:"me"}`. That notice goes to the loop owner's own inbox and is NOT gated; any
+  other channel (email, slack, telegram) or another user still raises the approval card.
+- No mail by the time limit ends `completed_with_errors` ("no matching mail arrived"), never a clean completed.
+- vs `quox mail watch add`: a standing watch only counts hits and tags the item for LUCID; it notifies nobody. Use the loop
+  when you want to be told.
 
 ## 5b. Observe, approve and retry a loop (CLI recipe)
 

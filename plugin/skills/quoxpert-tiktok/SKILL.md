@@ -75,7 +75,7 @@ lifetime), not a plugin bug; the health check's token_rejected message says so.
 quox tiktok publish "title" --file <path-in-media-root> [--privacy SELF_ONLY|MUTUAL_FOLLOW_FRIENDS|PUBLIC_TO_EVERYONE] [--no-duet] [--no-comment] [--no-stitch]
 quox tiktok draft "title" --file <path>     # inbox draft, finish in the app
 quox tiktok profile                          # cheapest live credential check
-quox tiktok videos
+quox tiktok videos [--limit <n>]              # max 20, default 10
 quox tiktok stats --ids <id,id>
 quox tiktok status --publish-id <id>
 ```

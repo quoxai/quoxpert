@@ -215,6 +215,37 @@ Real output:
 Role gates which subcommands succeed (e.g. `webhook`/`sso`/`role`/`scim` are enterprise-tier and
 admin-gated). A 403 is a signal to check `whoami`, not to assume the CLI is broken.
 
+### 10b. Delegation between agents: drive it, and read why one was denied
+Proven live 2026-11-10 (Quox Proof Scratch, main 208e97aa8, engagement ENG_01M73RS4MC0VNWNMMXP34GBPC6).
+
+    quox -p <org-admin> agent attach quox --ttl 1800 --no-slot --no-keep
+    quox -p <org-admin> agent exec quox --tool delegate_to_agent \
+      --input '{"agent_id":"notesq","task":"List my three most recent notes. Read only."}'
+    quox -p <org-admin> agent detach quox
+
+Real result: `success yes`, `tools_used notesq_list`, `delegation.action_taken completed`.
+
+What decides a hand-off (Q-ORCH GW-P0):
+- Only agents holding `delegate_to_agent` can delegate (today: quox alone). Anyone else gets
+  `Agent <id> is not authorized to use delegate_to_agent`.
+- Every hop carries a server-minted invocation: `{invocation_id, org_id, initiating_user_id, turn_id,
+  parent_agent, child_agent, ancestor_chain, authorized_scope, shared_budget, depth}`.
+- The orchestrator hop (quox) is bounded by the hat, the roster, the child's own grant and gate, not
+  by quox's grant (A20). Every hop below: child scope = parent scope INTERSECT child grant.
+- Roster: a non-orchestrator entity assistant may only hand to its `canDelegateTo`; an empty roster
+  denies. Enforced only where the org setting is on: `quox settings get DELEGATION_ROSTER_ENFORCE`
+  (default off; on in the scratch org). Turn on: `quox settings set DELEGATION_ROSTER_ENFORCE true`
+  (human org admin).
+- Cycle (target already in the chain) and shared budget (8 delegations per root turn) are refused.
+
+Why was my delegation denied? The tool result carries `error_code: delegation_denied` and `reason`:
+`roster` (target not on the parent's roster; the result lists `allowed`), `attenuation` (the child
+tried a tool outside the scope it was handed), `cycle`, `budget`, `identity` (a hop that lost the
+person who started it tried a user-scoped tool). Each denial is witnessed as AEE
+`delegation.denied {from, to, reason}`. Roster/attenuation/cycle denials cannot be driven live yet:
+no non-orchestrator holds the tool until Ladon (AQ-9H Phase 2); they are pinned by
+`test/delegationRosterEnforce|delegationAttenuation|delegationInvocation*.test.js`.
+
 ### 11. Pick the right sub-skill before starting
 | Task shape | Sub-skill |
 |---|---|

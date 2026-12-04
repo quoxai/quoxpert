@@ -43,6 +43,7 @@ quox contacts resolve +447700900123 --greeting
 quox -p moo contacts call <id> --reason "..."   # human dial: the phone bridge redeems the lease and rings
 quox -p moo contacts show <id> --full        # raw identifiers, human only
 quox -p moo contacts import file.csv         # DRY RUN by default; add --commit
+# Proofs: import in the SCRATCH org as -p proof-admin (org admin). objeng-scratch is a builder and is refused ("needs a signed-in org admin"); never -p moo in the real org for proofs. All 4 file formats driven live this way 2026-11-17.
 quox -p moo contacts merge <survivor> <loser> --yes ; quox -p moo contacts unmerge <merge-id>
 quox -p moo contacts dsar <id> > dsar.json
 quox -p moo contacts erase <id> --scope full --reason <code> --yes   # IRREVERSIBLE crypto-shred + tombstone
@@ -58,6 +59,12 @@ quox contacts handoff <id> "<note>" ; quox contacts handoffs <id>   # per-contac
 quox contacts focus                          # the contact a human has open in the dashboard right now (30 min TTL, in memory)
 ```
 Attached-session loop (P8, 2026-10-11): `quox agent attach contactsq` -> `export QUOX_AS=contactsq` -> `quox contacts brief` -> work -> `quox contacts handoff` for every contact with an open thread -> `quox agent detach contactsq --handoff-text "..."`. Agent tools added: contacts_brief, contacts_handoff, contacts_handoffs, contacts_focus ("this person" = call it first), contacts_dial_batch / contacts_send_batch (up to 10 people, ONE approval card; policy-refused people are excluded and listed; each lease re-checked at mint; a standing grant covers a batch only if every item is allow and the whole batch fits the cap).
+
+Proving a batch card SAFELY (2026-11-08, after the owner approved a test card meant to be denied):
+- Make dialling impossible BEFORE the card is shown: use never-assigned drama numbers (+44 20 7946 0xxx; the 07700 900xxx mobile range fails libphonenumber and is refused by `contacts add`), raise the card, then `quox contacts suppress <number> --reason dnc` for every item, verify with `quox contacts suppressed`, and only then tell the owner. Approval then proves resume + per-item re-check (all refused), never a real ring.
+- The approve is only proven when `quox approvals result <id>` shows `executed` with per-item results. A card that vanishes from the approvals page while the result stays pending = the resume was lost (quox#1635, a collector restart; fixed 43dcfd65b).
+- An all-refused batch reads `0 queued, N refused by policy (dnc)` since 43dafcd27 (quox#1646); before that it showed a misleading "unknown error".
+- Agent approval cards expire after 1 h: raise them only while the owner is present, and archive the test contacts after.
 Import file sources (2026-10-10): iCloud vCard (Apple itemN.X-ABLabel labels, X-ABShowAs:COMPANY org cards, embedded PHOTOs stored on commit), Android 2.1 quoted-printable, Outlook CSV ("Title" = honorific when "Job Title" exists), LinkedIn Connections.csv (preamble skipped). Cap 50 MB. Sync never writes back; erased people's identifiers are never resurrected; local edits since the last sync are not overwritten.
 Agent tools (granted to quox; read tools also inboxq, action-q): contacts_resolve, contacts_find, contacts_search, contacts_best_channel, contacts_timeline, contacts_log_touchpoint, contacts_record_objection (UNGATED: objections only reduce reach), contacts_propose_fact (lands 'proposed'), contacts_dial / contacts_send / contacts_context (GATED).
 
@@ -73,6 +80,7 @@ Shell-less Claudes reach ContactsQ through QuoxMCP with `QUOX_AGENT_ID=contactsq
 ContactsQ heartbeats feed `contacts` from its 5-minute scheduler tick (counts in state of subject `contacts:status`) and raises asks only when it needs a person: `contacts:sync:<source_id>` (sync source retired), `contacts:retention` (reaper failed), `contacts:unknown-callers` (daily at most). Check with `quox lucid feeds` and `quox sitrep` (People area). Wording lives in services/collector/lib/lucid/registry/kinds/contacts.json; ids and counts only, never a name or number.
 
 ## Gotchas (each cost real time)
+- Before proposing to BUILD a ContactsQ feature, read its row in quox-dashboard `docs/STATUS_AND_LIMITS_CONTACTSQ.md`. On 2026-11-10 an overnight ask offered to build "strict-names mode" (described as fuzzy-match refusal); `strict_names` (encrypted names, agents see `Contact <6 chars>`) had shipped in P6 and fuzzy matches already return `ambiguous=true`. The real gap was "not yet driven on dev". Drive it in the scratch org (`-p proof-admin`: `contacts settings --strict-names on`, `contacts strict-names apply`, a chat turn, then off + apply back) and erase the test contact.
 - In an org whose Default QuoxHat hat is CUSTOMISED, template upgrades never add the contacts tools: CommanderQ only sees them after `hat_propose_switch` to the Assistant hat (then `hat_load_bundle('contacts')`) or an admin hat edit.
 - The OpenAI fallback dispatcher used to show pending approvals as an empty `tool_error`; fixed 2026-10-08 (`pending_approval`). If a model says a tool "failed" with no message, check the collector log for `_approvalId` resumes before believing it.
 - A parallel session building the collector from a STALE worktree rolls ContactsQ code back on dev. If contacts features vanish, check `docker exec quox-collector ls lib/contactsq/` against main and rebuild from main.
@@ -82,3 +90,4 @@ ContactsQ heartbeats feed `contacts` from its 5-minute scheduler tick (counts in
 
 - `quox org switch <slug>` used to 403 `not_org_member` (it sent the slug as an ID); fixed 2026-10-09 (resolves slug/name). On an older CLI pass the org ID.
 - qlarity's logged-in dev browser session is SHARED across sessions: a screenshot can catch another session's page (e.g. NotesQ). Re-shoot if the breadcrumb is wrong.
+- Proving the contacts area in the scratch org (2026-11-11, 28/34): run `node scripts/matrix/engine.mjs --domain contacts -p objeng-scratch --provider anthropic --no-holds` from a fresh-main worktree. Three misses are fixture or profile gaps, never product bugs, and never loosen a check for them: (1) `contacts processing-record` is admin-only, so run that case with `-p proof-admin`; (2) case `seed` blocks never run on dev, so add the seed's own contacts by hand in the scratch org (e.g. two `--relationship customer` contacts); (3) `contact-timeline` needs a handoff note on the demo contact (`quox -p objeng-scratch contacts handoff <id> "<note>"`). An org-pinned admin-only read case can never pass, because org_pin forces a builder profile.

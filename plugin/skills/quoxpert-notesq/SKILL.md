@@ -5,7 +5,7 @@ description: "Make any Claude fluent at NotesQ, the governed markdown notebook
   tags, pinned, archived), org or user scoped, revisioned, with
   optimistic-concurrency edits (409 on a stale base). Load when a session should
   list, read, create, edit, tag, append, duplicate, attach, export, import,
-  restore or delete notes, change NotesQ settings, check its licence, talk to the
+  restore or delete notes, submit a blog draft to the blog publisher, change NotesQ settings, check its licence, talk to the
   NotesQ agent, link a human to a note, or write many notes at once from a
   session (batch, split, loop on a subject, undo a batch). Everything is doable from the terminal.
   NOT for code search (repobrain owns that) or knowledge search across Brain2
@@ -51,6 +51,7 @@ quox notes tag <id> [--add t]... [--remove t]... [--collection c|--no-collection
 quox notes duplicate <id>                        # "(copy)", keeps collection/tags, drops import bookkeeping
 quox notes attach <id> photo.png                 # uploads (25 MB cap), appends the image/file link
 quox notes restore <id> --rev 2                  # writes a NEW revision with rev 2's content
+#   also revives a SOFT-DELETED note (rm without --purge): restore <id> --rev <last rev> undeletes it (proven 2026-11-14, ENQRYPT fixture 74fc170f)
 quox notes rm <id> --yes                         # soft delete, restorable; author or org admin
 quox notes rm <id> --yes --purge                 # PERMANENT erase incl. history; HUMAN session only
 
@@ -79,6 +80,7 @@ quox notes batch <folder|file.jsonl|-> [--scope org|user] [--collection c] [--se
 #   every note gets tag batch-<8 hex> + batch_id (+ batch_session); re-running the same batch skips existing notes (key, else root/path; JSONL key defaults to title)
 quox notes batch-undo <batchId> [--yes]          # lists, then soft-deletes exactly that batch (matches batch_id, not just the tag)
 quox notes split <id> [--level n] [--yes]        # headings become child notes (one batch), the original becomes a [[link]] index; prints the two-step undo
+quox notes split-preview <id> [--level n]      # read-only: exactly what split would produce (part count, titles, sizes, the index)
 quox notes suggest <id> [--limit n]                # P5: other notes whose title appears as plain text in this one (mentions), then related-but-unlinked notes. Same notebook only (links never cross scopes)
 quox notes suggest <id> --link <targetId>          # rewrite the first plain mention (never the note's own H1) into [[Title]], with base_hash
 quox notes health [--scope org|user] [--stale-days n]  # exact/same-title/similar duplicates, stale-but-linked notes, broken [[links]]; dashboard twin: Health button, /notes?health=1
@@ -87,11 +89,20 @@ quox notes propose-skill <id> [--name n] [--category c] [--yes]   # P5: note bec
 # Gotchas (2026-10-10): a research-then-save turn takes ~150s on Claude (CLI turn limit 285s). Running as the dev box resident identity, saves go to Approvals by design (not a human); a human login skips approval for safe asks. Before 2026-10-10 the default (streaming) `quox chat` gave agents no prompt/tools on Claude; if a session sees an agent guessing tool names, check the collector is current.
 # Dashboard twins: details rail Split section + Undo batch; notes pane List/Table/Cards/Timeline switch (deep link /notes?view=table|cards|timeline).
 
-# settings, licence, agent, proof
+# ENQRYPT sealed notes (2026-10-30, main c181a9593): crypto on THIS device, NotesQ stores only the envelope; agents/dashboard cannot read them
+quox notes seal init                             # passphrase-protected key in ~/.quox/enqrypt + ONE-TIME recovery key (lose both = notes gone)
+quox notes seal new --stdin|--file [--title t] [--scope user|org]   # default scope user; title/collection/tags are NOT sealed
+quox notes seal open <id>                        # or: open --armor-file printed.txt (offline, checksummed; '-' = stdin)
+quox notes seal edit <id> --stdin|--file         # sealed version n+1; a server rollback to an older version is refused
+quox notes seal print <id>                       # plain ASCII armour block, safe to print/file (ciphertext only)
+#   ENQRYPT is not on npm: the CLI loads ~/.quox/enqrypt-src (clone quoxai/enqrypt main there, then `npm ci`), else QUOX_ENQRYPT_PATH; an old checkout is refused by name. NEVER `npm install enqrypt` (malware).
+#   quox notes seal convert <id> (human): seals a plaintext note in place and wipes its old revisions; restoring a wiped revision answers 410 with the reason.
+#   --passphrase-file <chmod-600 file> for scripts
+
 quox notes settings                              # NOTESQ_* values for this org
 quox notes settings set agent-edit-policy read_only   # needs a HUMAN org admin (e.g. quox -p moo ...)
 #   keys: autosave-ms | default-collection | agent-edit-policy (direct|propose|read_only) | revision-retention (0 = keep all)
-#   propose = an agent change made on its own files an Approvals card with a line diff and runs only on approval (quox -p moo inbox ls|show|respond); a direct request in your own chat is the approval; delete always asks
+#   propose = an agent change made on its own files an Approvals card with a line diff and runs only on approval (quox -p moo inbox list|show|respond); a direct request in your own chat is the approval; delete always asks
 quox plugin licence notesq                       # governed? entitled? band (notesq@orgs=10)? org seats used
 quox chat --agent notesq --no-stream "jot this down: ..."
 quox aee query --intent quox.notes --limit 20    # evidence; corr = note id
@@ -109,6 +120,23 @@ Global `-o json` works everywhere; for `download`/`export` use `--out` (the root
 5. Go deeper on a part: edit its file, re-run is safe (existing keys are skipped), or start a new batch for the sub-parts.
 Anything wrong: `quox notes batch-undo <batchId> --yes` and every note of that batch goes (revisions kept).
 
+## Blog drafts (hand a post to the blog publisher, never publish)
+
+A blog draft is a NotesQ note in the `blog-drafts` collection (revisioned, org-scoped). Submitting it ALSO hands it to the blog publisher: a line in the publisher's slot (the org's `seer` slot; slots are per org, so a test org needs its own slot named `seer` and never reaches the real one) and an inbox item "Blog draft ready for review: <title>". Nothing is published, merged or changed on the website: publishing stays the publisher's governed pipeline after a human approves.
+
+```
+quox blog draft submit --title "Conversation-led loops" --file draft.md [--hero hero.png] [--tag loops --tag chat]   # or --stdin; prints note id + hand-off id
+quox blog draft list [--status draft|published]
+quox blog draft show <noteId>                      # body + slot + hand-off id + status
+quox blog draft mark-published <noteId> --url https://...   # PUBLISHER side only: records the URL, tells the originating conversation/objective
+```
+
+- In chat: the tool is `blog_draft_submit` (title, markdown, optional hero/tags). There is deliberately NO chat tool that publishes or marks published; a "publish to the blog" ask means submit the draft, then say plainly it is a draft.
+- In an objective: a "publish to blog" step maps to `blog_draft_submit` and is held behind a before_task checkpoint ("approve before the step runs"). Approving the checkpoint submits the draft; it still does not publish.
+- Status flows back: when the publisher runs `mark-published`, the draft note becomes `blog_status: published` with `blog_url`, the org inbox gets "Blog post published: <title>" with the URL, and the next turn of the originating conversation is told the URL.
+- A partial failure is named, never hidden: if the slot post or inbox item fails, the draft is still saved and the answer says which half of the hand-off is missing.
+- To test without paging the real publisher: in the test org run `quox slot create seer` first (slots are per org, so it is a separate, test-only `seer`).
+
 ## Deep links for humans
 
 `/notes?note=<id>`, `/notes?import=1` (Import dialog), `/notes?layout=filters,list,focus,agent`, `/brain2?note=<id>`, Settings section `#notesq`.
@@ -124,6 +152,10 @@ Anything wrong: `quox notes batch-undo <batchId> --yes` and every note of that b
 - **Agent-edit bar:** an agent revision shows "Edited by an agent", View changes and Undo above the note (Undo = restore, itself undoable). It renders a few seconds after the note on a busy box; screenshot with `--wait-ms 10000`, not `--wait-for '[data-testid="nq-agentbar"]'` (that waits too briefly).
 - **Text size** is per device (localStorage `quox.notesq.textZoom`), so a CLI or a fresh browser always starts at 100%. The look (slate, tinted toolbar, pane rails, text size) is now global; see the glass-design-system skill, "The NotesQ look".
 - Cortex/CommanderQ `brain_save` writes into the caller's PRIVATE NotesQ notebook (evidenced as `quox.notes.create` from that agent). Voice "note this" uses it.
+
+- **Team vs private notes in chat (2026-11-06, 8a17468cd).** Quox (the orchestrator) does NOT hold `notesq_create`; its own writer is `brain_save`, which saves PRIVATE notes only. A save aimed at a team/shared/org notebook ("save it in our team notes", "a note for everyone") fires the governed hint route `notes-team-create-hint`: `delegate_to_agent` to Notes-Q with a `notesq_create` hint, `brain_save` withheld for that turn. A plain "jot this down" stays private by design. `brain_save` now returns `link: /notes?note=<id>` like `notesq_create`, so tracker items can link back.
+- **Scratch org holds capture writes on purpose.** `quox-proof-scratch` has fixture policy `wp-scratch-hold-writes` (scripts/matrix/scratch/fixtures.json) holding `brain_save`, `notesq_delete` and friends for write-hold proofs. A NotesQ write JOURNEY there always ends held; run NotesQ journeys as `-p demo` (journey-notes-meeting-to-actions, then journey-notes-recall-what-i-agreed). Never edit that policy to make a journey pass.
+- **Sealed-note fixtures:** seal with a dedicated keystore + generated passphrase file (`--keystore <dir> --passphrase-file <0600 file>`, init output redirected to a 0600 file, never printed); fixture text only. The server copy's `note.markdown` holds an `enqrypt-envelope` block (the `enqrypt-sealed-note` marker is in frontmatter, not the body).
 
 ## Honest limits
 

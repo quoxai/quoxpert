@@ -76,11 +76,13 @@ quox linkedin post "text" --as urn:li:organization:12345 [--visibility PUBLIC|CO
 quox linkedin comment urn:li:share:123 "text" --as urn:li:organization:12345
 quox linkedin posts urn:li:organization:12345 [--count 20]
 quox linkedin org 12345          # also the cheapest live credential check
+quox linkedin whoami             # connected member identity + the member URN for --as (needs openid + profile scopes)
 ```
 Writes print the inbox item id and the `quox inbox respond <id> --action approve`
 line. `--as` is required on writes: LinkedIn addresses everything by URN
 (`urn:li:person:xxx` member, `urn:li:organization:NNN` org page) and the CLI does
-not guess. There is no `status` verb yet — `org` doubles as the health check.
+not guess; `quox linkedin whoami` prints your own member URN. There is no `status` verb
+yet: `org` doubles as the health check.
 
 ## Images
 

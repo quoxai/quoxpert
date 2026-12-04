@@ -242,16 +242,6 @@ quox mfa verify   # Verify MFA setup with a code
     --code <code>   # TOTP verification code
 ```
 
-### quox account
-
-- Your own account (password, session)
-
-```
-quox account password   # Change your password
-    --current <password>   # current password (WARNING: visible in argv/shell history
-    --new <password>   # new password (same warning)
-```
-
 ### quox invites
 
 - Your pending organization invitations
@@ -296,12 +286,13 @@ quox notification channels set   # Configure a notification channel
     --type <type>   # Channel type (email|slack|telegram|...)
     --enable   # Enable channel
     --disable   # Disable channel
+    --enabled <yes|no>   # Set enabled from yes or no (the value channels list
     --destination <dest>   # Channel destination (email, webhook URL, chat ID)
 ```
 
 ### quox scope
 
-- View scopes (read-only — use // to manage)
+- View scopes (read-only — use /// to manage)
 
 ```
 quox scope list   # List scopes

@@ -91,6 +91,26 @@ instead of a hang.
 By default `create` offers a connection test right after saving. Skip it
 with `--no-test` if the endpoint isn't reachable yet.
 
+### 1b. Connect by one-time link (the secret never touches the terminal)
+
+```bash
+quox vault connect <provider> [--open] [--wait] [--timeout 5m]   # e.g. slack, github, gmail, outlook, icloud
+quox vault connect status <id>                                   # pending, opened, connected, failed or expired
+```
+The person types the secret into Quox in their browser. Prefer this over a
+credentials file whenever a human is connecting their own account.
+
+Other credential verbs (from `quox vault --help`, 2026-11-28): `get <id>`,
+`update <id>` (label/description, or field values via `--credentials-file` /
+`--credentials-stdin`; `--lease-required` with `--lease-max-minutes` /
+`--lease-max-uses`), `delete <id>`, `repos <id> [--set owner/name,owner/* | --clear]`
+(which repositories a GitHub-like credential covers), `oauth-app` (org admins:
+the org's OAuth apps, e.g. the Google app Gmail/Calendar connect uses),
+`cross-org` (find a type across every org you belong to, no secrets),
+`lease-enforcement show|set <off|advisory|enforced>` (weakening needs a
+person with a step-up PIN), `migrate` (legacy instance_config keys into the
+vault).
+
 ### 2. Pre-save test (verify before you commit)
 
 ```bash
@@ -122,7 +142,11 @@ used" and the org default looks fine.
 quox vault folder create --name "Production APIs"
 quox vault folder list
 quox vault folder rename <folderId> --name "Prod APIs"
+quox vault folder delete <folderId> --force   # its credentials move to no folder
 ```
+
+In chat these are writes: run them through `quox_cli_write` (rename and delete
+need the folder id from `vault folder list`).
 Max nesting depth 3 (`services/auth/db/integrations.js`). Deleting a folder
 moves its credentials to no-folder, it never deletes the credentials.
 

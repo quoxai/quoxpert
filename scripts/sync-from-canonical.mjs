@@ -58,7 +58,7 @@ const INCLUDE = new Set([
   'quoxpert-plugin-sdk', 'quoxpert-protocols', 'quoxpert-publish', 'quoxpert-qlarity',
   'quoxpert-qloop', 'quoxpert-qluster', 'quoxpert-quoxidentity', 'quoxpert-quoxperticus',
   'quoxpert-quoxplan', 'quoxpert-quoxseo', 'quoxpert-quoxslots', 'quoxpert-repobrain',
-  'quoxpert-security', 'quoxpert-tiktok', 'quoxpert-vault', 'quoxpert-x', 'quoxpert-youtube',
+  'quoxpert-security', 'quoxpert-tiktok', 'quoxpert-tui', 'quoxpert-vault', 'quoxpert-x', 'quoxpert-youtube',
 ]);
 
 // Scrub: internal -> public placeholder. Order matters (specific before generic).
@@ -104,7 +104,15 @@ for (const skill of canonSkills) {
   const srcMd = path.join(CANONICAL_ROOT, skill, 'SKILL.md');
   if (!existsSync(srcMd)) continue;
   const raw = readFileSync(srcMd, 'utf-8');
-  const clean = scrub(raw);
+  let clean = scrub(raw);
+  // The router routes to every canonical sub-skill; the public copy keeps only rows whose
+  // target ships, so a public reader is never sent to a skill held private (2026-12-04).
+  if (skill === 'quoxpert') clean = clean.split('\n').filter((line) => {
+    if (!line.startsWith('|')) return true;
+    const target = line.trim().replace(/\|\s*$/, '').split('|').pop();
+    const names = [...target.matchAll(/`([a-z0-9-]+)`/g)].map((m) => m[1]);
+    return !names.length || !/^(quoxpert|slot|attach)/.test(names[0]) || names.every((n) => INCLUDE.has(n));
+  }).join('\n');
   if (clean !== raw) scrubbed++;
   const destDir = path.join(SKILLS_DIR, skill);
   const destMd = path.join(destDir, 'SKILL.md');

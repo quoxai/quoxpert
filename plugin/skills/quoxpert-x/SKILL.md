@@ -67,6 +67,7 @@ quox x post "text"       # draft a post for human approval
 quox x thread <file.md>  # draft one approval card for a thread
 quox x delete <tweet_id> # request a governed delete
 quox x status            # budget usage and a live credential check
+quox x whoami            # connected account: platform, handle, connection status (alias: accounts)
 quox x media-root        # print the shared base media directory
 quox x help post         # exact reply and image option syntax
 quox x help thread       # exact image directive syntax
@@ -95,6 +96,16 @@ filesystem; the CLI does not upload or copy them. Files must resolve inside
 `/var/lib/quox/x-media/<org_id>/`, with attachment symlink escapes refused.
 `quox x media-root` prints only `/var/lib/quox/x-media`, a CLI default, without
 looking up the org or a server override. Append the actual org id.
+That directory lives INSIDE the `quox-collector` container, not on the dev
+host (2026-11-20: HERALD looked for it on dev01 and filed a wrong gripe).
+Prefer the governed verb `quox x media upload <path>` (entitlement checked,
+org scoped, content validated server side); it prints the relative name to
+pass as `x post --image` or `image_paths` (snake_case). Seen in `quox x media
+--help` 2026-11-21; driven end to end 2026-11-27 by HERALD (post #12: upload a
+.webp hero, pass the printed name in `image_paths`, owner approved, tweet
+2126399627817619951 posted with the image). Needs an org with the `x` seat. Fallback when the verb is unavailable:
+`docker cp <png> quox-collector:/var/lib/quox/x-media/<org_id>/`, chown it
+`quox:quox` inside the container, then pass the file name (quox#1889).
 
 Compose now uploads browser images and selects them from its media library.
 `POST /x/media` validates image content and stores an org-relative filename;

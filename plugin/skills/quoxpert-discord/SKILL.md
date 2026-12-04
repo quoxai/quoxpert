@@ -5,7 +5,7 @@ argument-hint: "[status | bindings | bind | modes | gaps | troubleshoot]"
 license: LicenseRef-SkillRights-Reserved-1.0
 ---
 
-# quoxpert-discord — operate Quox Discord Pro
+# quoxpert-discord: operate Quox Discord Pro
 
 Discord Pro is a **backend-shaped plugin**: its own repo (`quox-discord-pro`), its
 own loopback-bound container, plus a dashboard panel under
@@ -27,7 +27,16 @@ quox discord bindings               every channel binding (channel, mode, instan
 quox discord bind <ch> <mode> [k=v] bind a channel to a mode (live, persisted, no restart)
 quox discord unbind <ch>            remove a binding
 quox discord gaps                   open support gaps awaiting an official answer
+quox discord doctor                 per-binding view/webhook/liveness check (exit non-zero if any binding is broken)
+quox discord provision <agentId>    create or reuse a channel AND bind it
+    [--mode feed|bridge|team|roundtable] [--channel <name>] [--host <host>]
+    [--inbox <name>] [--outbox <name>] [--two-way] [--persona <name>]
+    [--roster <ids>] [--dry-run]
 ```
+
+`bind` is for an EXISTING channel; `provision` creates the channel too. Run
+`provision ... --dry-run` first: it prints exactly what it would do and changes
+nothing. `quox discord <verb> --help` gives a single verb's usage.
 
 ## Binding modes
 
@@ -39,6 +48,7 @@ quox discord gaps                   open support gaps awaiting an official answe
 | `team` | one bound agent answers as its own persona (tools enabled via the /chat path) |
 | `roundtable` | CommanderQ convenes 2-3 specialists, each answers as itself with tools, then synthesises |
 | `feed` | webhook persona posts a feed (build queue, GitHub) |
+| `bridge` | relays a dev-server agent's session-mail inbox/outbox into the channel (`provision --mode bridge --host <host>`; `--two-way` lets authorised humans talk back). Listed in `provision --help`; behaviour beyond that is unverified here |
 
 Example: `quox discord bind <channel_id> roundtable agent=quox` then post in that
 channel; specialists execute their real tools (proven: ATLAS ran fleet_status +
