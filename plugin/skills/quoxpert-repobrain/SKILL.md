@@ -69,6 +69,21 @@ adoption is visible or it does not happen.
     repobrain query "what imports AuthContext"            # blast radius
     repobrain query "..." -t quoxflow                     # a different target repo
     repobrain query "..." -x quox-dashboard,quoxflow,aee  # cross-repo fan-out
+    repobrain query "..." -n 3                            # cap the snippet count
+    repobrain status                                      # list indexed targets
+    repobrain reindex <target>                            # fetch latest + reindex (alias: refresh)
+    repobrain reindex --all                               # reindex every target
+    repobrain cache                                       # cache stats
+
+**Governed CLI face (customers, any box with `quox`):** `quox nucleus query
+"<question>"` goes through the collector's governed proxy (org-scoped, entitlement
+gated, audited) rather than the engine directly. Flags (from `quox nucleus query
+--help`, 2026-11-28): `-t, --target <repo>` (default `quox-dashboard`) and
+`-n, --limit <n>` (default 8). It has no `-x` cross-repo fan-out and no
+status/reindex verbs; those stay on the dev-box `repobrain` CLI.
+
+`repobrain query --help` is NOT a help screen: it sends `--help` as the question.
+Use bare `repobrain --help` for usage.
 
 Output is targeted snippets with `path:line` headers, ranked, budget-packed. It is
 built to be pasted straight into your reasoning, not skimmed.

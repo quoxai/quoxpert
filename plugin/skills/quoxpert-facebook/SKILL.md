@@ -29,7 +29,7 @@ metadata:
 
 # Quoxpert: Facebook plugin (governed organic Pages)
 
-The truth ledger is `quox-dashboard/docs/STATUS_AND_LIMITS_FACEBOOK.md` — read it
+The truth ledger is `quox-dashboard/docs/STATUS_AND_LIMITS_FACEBOOK.md`; read it
 before promising anyone anything. Built overnight 2026-09-18 to the X/LinkedIn
 standard from the first commit (no overhaul debt): guard tests pin every route the
 client calls, so a dead-UI-on-phantom-routes repeat is structurally impossible.
@@ -50,7 +50,7 @@ this plugin for ad spend, the answer is "wrong plugin", not a workaround.
   `requiresApproval: true` and a typed approval card (source `facebook-plugin`).
   Every path crosses the choke: agent chat, Compose panel, generic connector
   route, CLI. A write returns `{ pending: true, status: 'awaiting_approval',
-  approvalId, inbox_item_id }` — that is the CORRECT outcome; the post exists
+  approvalId, inbox_item_id }`; that is the CORRECT outcome; the post exists
   only as an Inbox-Q card until a human approves. Non-approve actions never
   execute (fail-closed platform-wide).
 - **Six reads execute directly**: get_pages, get_page_info, get_page_posts,
@@ -58,7 +58,7 @@ this plugin for ad spend, the answer is "wrong plugin", not a workaround.
 - **Page tokens are resolved server-side** (`resolvePageCredentials`): the
   connector fetches the Page token from the vaulted user token when needed and
   NEVER emits it in tool output. The parked prototype accepted a
-  `page_access_token` from tool input — that hole was deliberately not rebuilt;
+  `page_access_token` from tool input; that hole was deliberately not rebuilt;
   do not "restore" it.
 - **Licence**: capabilities map to the `facebook` entitlement in
   CAPABILITY_REQUIRES_PLUGIN, but the plugin is currently NOT in the governed
@@ -73,7 +73,7 @@ LONG-LIVED user token or a Page token from Meta's Graph API Explorer / token
 debugger. Long-lived Meta tokens live ~60 days: `tokenLifetimeDays: 60` stamps
 `expires_at` at save/rotate, the health scanner warns org admins at <=7 days,
 and the Health tab shows the countdown (amber <=14d, red <=7d). The same `meta`
-credential also powers the Instagram plugin through the Page linkage — one
+credential also powers the Instagram plugin through the Page linkage; one
 paste, two plugins. Scopes for full function: `pages_show_list`,
 `pages_read_engagement`, `pages_manage_posts`, `read_insights`,
 `leads_retrieval`. A development-mode Meta App fully serves its own admins on
@@ -83,9 +83,9 @@ their own Pages; app review only gates external customers.
 
 ```
 quox facebook post "text" --page <PAGE_ID> [--link URL] [--image URL]
-quox facebook pages                     # also the cheapest live credential check
-quox facebook posts --page <PAGE_ID>
-quox facebook insights --page <PAGE_ID>
+quox facebook pages [--limit N]         # also the cheapest live credential check
+quox facebook posts --page <PAGE_ID> [--limit N]
+quox facebook insights --page <PAGE_ID> [--metrics a,b] [--period day|week|days_28|month|lifetime]
 quox facebook lead-forms --page <PAGE_ID>
 quox facebook leads --form <FORM_ID>
 ```

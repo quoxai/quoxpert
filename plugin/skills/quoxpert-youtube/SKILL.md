@@ -75,10 +75,11 @@ public reads). The refresh is real now:
 
 ```
 quox youtube upload "title" --file <path-in-media-root> [--description t] [--privacy private|unlisted|public] [--thumbnail <image-path>]
-quox youtube videos
+quox youtube thumbnail <videoId> --image <path-in-media-root>   # gated; .jpg/.jpeg/.png, max 2MB
+quox youtube videos [--limit <n>]          # max 50, default 20
 quox youtube channel            # cheapest live credential check
-quox youtube analytics [--metrics views,likes,...]
-quox youtube comment <videoId> "text"    # gated reply
+quox youtube analytics [--metrics views,likes,...] [--video <id>]   # last 28 days
+quox youtube comment <commentId> "text"    # gated reply to a TOP-LEVEL comment thread id, not a video id
 ```
 Writes print the inbox item id + the approve hint. `--thumbnail` files a
 SECOND approval (set_thumbnail is its own gated tool against the uploaded

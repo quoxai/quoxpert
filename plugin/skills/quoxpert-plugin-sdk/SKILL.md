@@ -154,6 +154,8 @@ docs/backend-plugins.md on main before recommending any register/curl recipe.
 | `quox plugin assign` | Admin: visibility assignments |
 | `quox plugin doctor <name>` | In-house dev-bundle DoD check (13-point chain + five prohibitions) |
 | `quox plugin licence <pluginId>` | Licence band and entitlement for this org |
+| `quox plugin enable <pluginId> [--dir <path>]` | Self-hosted: start a LICENSED plugin from its prebuilt image (QuoxPlan only for now); unlicensed is refused, nothing pulled |
+| `quox plugin revocations list` / `add` / `remove <id>` | Admin: revoke a signer key or one bundle digest for this org; a revoked plugin cannot install and stops loading on the next page load |
 | `quox plugin data` / `quox plugin secrets` | Admin CLI surfaces for plugin KV data and encrypted secrets. NOT sandbox APIs |
 | `quox powers ...` | Separate product: deploy an MCP endpoint or repo as a governed agent (see `quoxpert-mcp`) |
 <!-- quoxpert:generated:end command-map -->

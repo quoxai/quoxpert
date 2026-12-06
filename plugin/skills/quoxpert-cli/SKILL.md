@@ -15,7 +15,7 @@ metadata:
         path: cli/lib/api/endpoints.js
       - repo: quox-dashboard
         cmd: "node cli/bin/quox.js --help"
-    generated_at: 2026-10-26
+    generated_at: 2026-12-04
     quox_version: ">=0.1 pre-1.0"
 license: LicenseRef-SkillRights-Reserved-1.0
 ---
@@ -53,14 +53,17 @@ non-interactively for scripting.
 
 ## Install & connect
 
-    npm install -g quoxcli          # NOT YET REAL: quoxcli is not npm-published (verified 2026-08-22, npm 404; publish is owner-gated).
-                                    # On a DEV-ENABLED fleet host you do not need it: `quox dev enable` installs /opt/quoxcli from the
-                                    # collector-served bundle and writes an env-wired /usr/local/bin/quox wrapper (devServerRefresh.js).
-                                    # Elsewhere, run from a repo checkout: `node <checkout>/quox-dashboard/cli/bin/quox.js` (runs on
-                                    # node 18 despite engines >=20). Bundle staleness gotcha: the served tarball is gitignored and
-                                    # rebuilt only by cli/deploy/bundle.sh by hand; a freshness test in the collector suite fails
-                                    # when it is missing modules (quox#455 gap 3).
-    quox login --email you@example.com --password '...'   # or omit flags for prompts
+    npm install -g quoxcli          # published on npm (latest 0.7.0, verified 2026-11-30); needs Node 20+: on Node 18 it dies at
+                                    # start with "SyntaxError: Invalid regular expression flags". `npx -p quoxcli quox` runs any
+                                    # OLDER installed copy (0.6.1 here); use `npx -p quoxcli@latest quox`.
+                                    # On a DEV-ENABLED fleet host `quox dev enable` installs /opt/quoxcli from the collector bundle.
+    quox connect https://<server>:3000   # a server on ANOTHER machine: shows the cert SHA256, asks to trust it for that profile only,
+                                    # signs in, saves profile "<address-slug>". Script: --email X --password-stdin --fingerprint <sha256>.
+                                    # Then `quox config profile use <slug>`, or plain `quox whoami` says not authenticated on "local".
+                                    # TUI `/connect server <url>` on a self-signed server refuses and saves nothing (says copy the cert +
+                                    # NODE_EXTRA_CA_CERTS); `quox connect` is the smoother path. (SEER first-run drive, 2026-11-30)
+    quox login --email you@example.com --password-stdin   # re-login to the profile's EXISTING url; a never-connected profile
+                                    # defaults to http://localhost:3000. Never put a password in argv.
     quox whoami                     # confirms session + active org
     quox doctor                     # verifies collector + services are reachable
 
@@ -196,14 +199,18 @@ do not ask the human to log in. Re-auth a dropped resident with
 | `quox completion <shell>` | Generate shell completions (bash, zsh, fish): (no subcommands) |
 <!-- quoxpert:generated:end command-map -->
 
+- Giving a custom agent a built-in tool (quox#1171/#1802, AGENT-SESSIONS 2026-11-14): the assignable built-ins are memory.save, slot.say, web.fetch_allowlisted, contacts.search, contacts.count (proof.status operator org only). A NEW entry in src/config/entities/tools/agent-basics.json reaches the catalogue only after `quox-build auth` (the auth boot seed bakes that dir, insert-if-missing). Then each org installs it once (`quox tool install contacts.search`, org admin) before `quox agent tool assign` stops answering 404 "not installed".
+
 ## Recipes (hand-authored, the actual expertise)
 
 ### 1. First login + first org (from a fresh account)
-    quox signup --email demo@example.com --password 'DemoPass123!@#' --name "Demo User"
-    quox login --email demo@example.com --password 'DemoPass123!@#'
+    quox signup --email demo@example.com --name "Demo User" --password-stdin   # type the password; policy: 12+ chars, upper, lower, number, symbol
+    quox login --email demo@example.com --password-stdin
+    # Credential verbs (signup/login/connect) are run by the human in their own terminal. Chat proposes the exact
+    # command and never asks for or handles the password; secrets never go in argv (process list, shell history).
     quox org create --name "My Org"
     quox org switch <org-slug>
-    quox login --email demo@example.com --password 'DemoPass123!@#'   # re-login: picks up org-scoped JWT
+    quox login --email demo@example.com --password-stdin   # re-login: picks up org-scoped JWT
     quox whoami
 Real transcript (verified live):
 ```
@@ -303,6 +310,22 @@ GOTCHAS (each cost real time on 2026-09-25):
 - **A first full sync is slow, not failed.** It runs the whole IMAP pull + classify in one
   request; the CLI shows real triage counts via `mail zones` even if the sync call looked
   slow. It completes server-side.
+- **A failed sync now says WHY (quox#1504, 2026-11-05).** Before this, a detached sync that
+  failed TLS printed "No folders reported" and the account showed nothing. Now `mail sync`
+  waits for the run (`--wait <s>`, default 120) and exits 1 with the real cause, e.g.
+  `TLS: self-signed certificate (DEPTH_ZERO_SELF_SIGNED_CERT)`, `auth: login rejected by the
+  server (AUTHENTICATIONFAILED)`, `connect: connection refused (ECONNREFUSED)`.
+  `mail sync-status <id>` shows lastError + per-folder errors; `mail accounts` has a Last error column.
+- **Self-signed / private-CA mail server: pin its cert, never disable verification.**
+  An org admin (human; agents and service keys get 403) pins the server leaf's SHA-256:
+
+      echo | openssl s_client -connect <host>:<port> 2>/dev/null | openssl x509 -noout -fingerprint -sha256
+      quox -p <admin> mail account pin <accountId> --sha256 <fingerprint>   # openssl output line accepted
+      quox -p <admin> mail sync <accountId>                                  # retries at once (pin clears backoff)
+      quox -p <admin> mail account pin <accountId> --clear                   # back to default verification
+
+  Only that exact cert is accepted (a swapped or different cert still fails before LOGIN).
+  Audited as `quox.inbox.account.tls_pin`. There is deliberately no skip-verify flag.
 - **Background auto-sync is opt-in + operator-gated.** Per-org via `PUT /settings`
   (dashboard Settings), and the instance master flag `INBOXQ_SYNC_ENABLED=1` must be set;
   otherwise `mail sync` (manual) is the only path.
@@ -472,6 +495,7 @@ quox kuma sla verify <bundle-file> [--public-key <base64>]   # fully offline; pi
 - `status` reads the vault Kuma, not the old `/api/v1/monitoring/uptime-kuma/status/:slug` public-status-page path (legacy, can be stale).
 - A delete answered with HTTP 403 and `pending:true` plus an approvalId is an approval, not a dead token.
 - A fresh attach token may 403 until the first `quox agent attach-heartbeat`.
+- Alert wiring (found live 2026-10-27, a monitored production site down ~30 min with no incident): Quox only hears an outage if the monitor carries the Quox webhook notification. Kuma's "default enabled" flag is applied by Kuma's own UI only; a monitor added over the API stores exactly the notification list it is sent. VIGIL-added monitors from before the fix carry NONE. Check the ALERTS column in `quox kuma monitors list`; re-wire with `quox kuma monitors wire-alerts <id...>` (approval-gated). After adding any monitor, confirm its alerts are not empty.
 - In chat, ask VIGIL: `quox chat --agent beacon "what's down?"`. It reads, diagnoses, verifies SLA reports and files writes for approval.
 
 ### 11c. Attach this session to an agent
@@ -505,6 +529,21 @@ quox provider install claude-code|codex [--yes]        # instance admin: install
 - Quox runs in containers: for a self-hosted provider `127.0.0.1` / `localhost` means the Quox container, not your machine. Use the host's LAN IP, e.g. `http://192.0.2.10:11434`.
 - `--yes` confirms connecting to an address on a private network (the server still checks and audits it).
 - Provider keys are stored in the vault; `provider connect` is the verb for it, not a hand-made vault credential.
+
+### 11e. Generate an image (`quox image generate`, provider fallback)
+
+```bash
+quox image generate "a calm blue pool at dusk, hero banner" --aspect-ratio 16:9 --out hero.png
+quox image generate "square logo mark" --provider openai --out logo.png   # only that provider, no fall-through
+quox provider list                                                        # which image providers this org has connected
+```
+
+- It runs the same governed tool chat uses (`gemini_image_generate`), so the receipt and the fallback behave identically in both.
+- Providers are tried in order: Gemini, then OpenAI. Only providers the org already connected are used; nothing is added and nothing is bought. On a quota, billing, key or availability error it falls through to the next and prints which provider made the image.
+- A prompt blocked by safety filters does not fall through (another provider would not fix it). The message says so plainly.
+- If none can make an image the error lists each provider tried and why (for example `Gemini: credits exhausted (HTTP 429); OpenAI: not connected`) and the command to fix it: `quox provider connect openai --key-from-stdin`, or `quox vault create --type gemini --label gemini --credentials-stdin` after topping up Gemini billing. Quote that error to the user, never a generic failure.
+- `--provider` accepts `gemini` or `openai`. `--count 1-4`. Several images are saved as `name-1.png`, `name-2.png`.
+- The verb is classed `write` (it spends provider credit), so an agent calling it through `quox_cli` gets an approval card.
 
 ### 12. Inspect governance evidence and traces
     quox governance evidence
@@ -716,6 +755,23 @@ session (use run_in_background or a plain `&`).
   (it rolls back cleanly, but the work is lost). Post on the brain owner's slot first.
 - **Cold start:** the dense cache warms ~80s after every quoxbrain restart (yielding, healthy);
   the first search of a NEW query can serve `retrieval: fts` while its embedding lands.
+- **Record a decision (driven live 2026-11-06, QUOXON Brain2 journey):** `quox brain decide "<what>" --why "<reason>"
+  --rejected "<alt: why>" [--rejected ...] --scope org --tags a,b -o json` returns `{noteId, title}` (title is
+  `Decision: <what>`). `--scope` defaults to PRIVATE: pass `--scope org` for a team decision. It records git
+  provenance (repo + commit) from the CWD, so run it outside a repo for customer-facing notes. `--dry-run` previews.
+- **"Did we ever decide X?" has a CLI truth:** `quox brain search "<topic>" -o json` sets `"insufficient": true`
+  when the brain holds nothing on it (results may still list nearest same-project notes; check they don't mention
+  the topic).
+- **`quox brain read <id> --json` wraps the note under `note`** (`note.title`, `note.markdown`, `note.content_hash`).
+  A proof case reading `title` selects nothing. Check the shape with the exact flags the consumer passes.
+- **`quox brain delete <id> --yes` also needs `--expected-hash <note.content_hash>`** from `brain read`, or it refuses.
+- **Read a chat answer's citation trace:** `quox brain citations --session <QXC_ conversation id> -o json`. Per
+  record: `supported` true only for meaning-level entailment (opt-in cloud processing); `support_method: overlap`
+  = words matched, meaning not checked; `contradicted: true` = the lexical checker thinks the answer contradicts
+  the note. Read it before publishing any "cited answer" claim: on 2026-11-06 a faithful answer was marked
+  contradicted by a role-swap false positive (fixed 853a38e72).
+- **Semantic search per org:** `quox brain status -o json` shows `embedded_chunks` / `semantic_provider`. An org with
+  no embedding provider (the scratch org, 0/22 embedded) searches by keyword only.
 
 ### LUCID situational awareness (`quox lucid`, alias `quox aware`; core, free)
 - **Orient first:** `quox lucid` prints the situation in four fixed sections (NEEDS YOU ranked
@@ -881,14 +937,18 @@ quox ask --session <NAME> --title "Delete the old branch?" --yn --wait      # ye
 - The human sees WHO (your session), WHAT, WHY and the options in `/approvals`, and answers with `/answer 3 b "after Friday"` (or `/approve 3`, `/deny 3 <reason>` for y/n).
 - `--wait` blocks, prints heartbeats on stderr, then the chosen option key (and any note) on stdout with exit 0. Exit 2 means expired or denied: do NOT guess the answer, stop or take the safe path. `--default` is shown to the human, never applied for you.
 - Without `--wait` it prints the decision id. Later: `quox ask status <id>` or `quox ask wait <id>`. If you hold a slot, the answer is also posted there.
+- Changed your mind, or the card went stale? Withdraw it yourself: `quox ask cancel <id> [--note "why"]` (main 253f8cc68, 2026-11-14). Only the identity that asked can; the card becomes withdrawn (never an answer), is audited, and leaves the owner's queue. A session in `quox ask wait` on it then stops at once with exit 2 and "withdrawn by the asker (<session>)" (ask-status-by). Never leave a stale card for the owner to clear: cancel it.
 - `--high-risk` makes the answer need the human step-up PIN. Plain decisions are not approvals of an action and need none.
 - `--high-risk` REQUIRES `--justify "<2-3 plain lines the owner can judge>"` (CLI exits 2, the server 400s, without it). The card shows it on its JUSTIFY line; a loosening card with none defaults to No (owner, 2026-10-17: "u need to give me justification in future"). Say why it is safe, not what changed.
 - **Test-edit approvals (a loosening) use ONLY `quox ask loosening --paths <every test file> --justify "<plain words>" [--why "<findings, before/after lines>"]`** (2026-10-19). It sets yn, high-risk and the title, normalises every path to repo-relative (absolute and worktree prefixes stripped) and refuses files that do not exist in the current repo. Run it from the worktree and name EVERY file the commit edits. A hand-written `quox ask --title "Approve loosening ..."` without `--high-risk` is refused; three owner PIN approvals were wasted on unusable asks (worktree-prefixed path, no --high-risk, 6 of 7 files unnamed).
 - Never prove an ask feature by filing into the owner's live inbox: there is no withdraw verb, so a test ask sits there until it expires. Use a test profile, or render the card from a fixture.
 - Keep `--why` simple: one or two sentences a human can decide from without opening your terminal.
+- **ONE ask at a time, options not prose (owner, 2026-11-13):** "give me options based approvals for decisions/forks so i can reply. one request at a time". Never put several decisions in one hitl prose message ("reply 'x ok'"); file one `quox ask --options` card, wait for it, then the next. Before offering an option, check the product actually allows it: HYPERION offered "plain http" for a router and the collector refused it by design (below), costing the owner a second card.
+- **RouterOS targets (2026-11-13):** `quox router *` reads ONLY the per-org target saved by `PUT /api/v1/mikrotik/config` (no `quox` verb yet, quox#1752); a vault `mikrotik_routeros` credential is ignored (router_not_configured). That route refuses `useSSL:false` (400 INSECURE_TRANSPORT_REFUSED), and https needs `MIKROTIK_TLS_PIN` (or MIKROTIK_CA_FILE) in the collector env, instance-wide. Read the pin with `quox router trust --show`.
 
-## Ask the owner to run a command: quox slot say hitl --room --run
-When the next step is a command only the human can run on their own machine (an npm publish that needs an OTP, a `gh auth login`, a sudo step), send it as a RUN REQUEST instead of pasting the command into prose:
+## Ask the owner to run a command: quox slot say hitl --room --run (never "please copy and paste this")
+**Need the owner to run a command? Send a run request. Never ask them to copy and paste a command, and never paste one into prose or a /say for them to retype** (owner 2026-11-10: "we really need a way for sessions to send command run requests (y/n) so i can stop copy pasting about the place").
+When the next step is a command only the human can run on their own machine (an npm publish that needs an OTP, a `gh auth login`, a sudo step, a `quox-land`), send it as a RUN REQUEST:
 
 ```
 quox slot say hitl --room --session <YOUR SESSION NAME> \
@@ -900,6 +960,11 @@ quox slot say hitl --room --session <YOUR SESSION NAME> \
 - `--run` is ONE command on ONE line, max 2000 characters, no control/bidi characters (rejected 400 server-side and by the CLI). The collector stores it verbatim and never executes it.
 - It is only offered from a verified sender (server-derived `author_identity`) in the same org; otherwise it is shown and refused. The ask expires after 10 minutes. Secret-shaped, destructive (`rm -rf`, `sudo`, `| sh`, `git push --force`, ...) or never-from-chat quox commands need the owner to type `run` instead of y.
 - Never run it through the model and never offer it via `terminal_suggest_command`; the run request is the channel. Older TUIs (before 2026-10-16) and the Discord/Matrix bridge show only the why text, so put the command in the text too if the owner might read it elsewhere.
+
+**QUOXON RUN-REQUEST (branch `session/run-request`, NOT live until VULCAN review + owner land; until then only the lines above hold):**
+- `quox run-request send --cmd '<one command>' --why '<plain reason>' [--to hitl] [--session <you>] [--wait]` is the same path as the `slot say --run` above (alias, same route and rules). `--wait` blocks and exits 0 (ran, exit 0), 1 (ran, failed) or 2 (declined, expired, cancelled: not run). `quox run-request show <id> [--wait]`, `list --mine`, `cancel <id>`.
+- Every run say opens a server record (dev_slot_run_requests). The owner's y is decided on the SERVER first: human only, never the identity that sent it (a request sent from the owner's own login is refused `own_request`: send from your session's own identity, e.g. `-p resident`), once, never after 10 minutes. The card adds `e` (edit: what they send is what runs and is recorded), a danger banner (keys/.env/tokens, ssh -i, sending a file out, systemctl restart, compose down, dd, plus the old list) that needs `run` typed, one request at a time (a second waits), held during do not disturb, never covered by /yestoall.
+- After it runs, the exit code and the redacted output tail (Linux, via script(1); exit code only elsewhere) come back to your reply slot (else the room) as a message, and on `quox run-request show <id>`. Witnessed: quox.slot.run.approved|declined|ran|cancelled.
 
 <!-- >>> tips (generated by sync-quoxpert-tips; do not edit) >>> -->
 ## Tips users see
@@ -962,6 +1027,14 @@ Load `make-a-status-row` to build one. CLI first (ROWS, 2026-10-17):
 - Use `quox -p <profile> --print "<msg>" --agent <id> --turn-id QXN_<ms>_<tag> --output json` instead: same QXN_ stream path as the TUI, and the `--turn-id` lets you grep the exact `[TurnTiming] turn=<id> phase=summary` line in `docker logs quox-collector`.
 - `--conversation <id>` must name an EXISTING conversation (a fresh UUID fails with "conversation not found"). Create it with a first turn and read `conversation_id` (QXC_...) from the JSON output.
 
+## Landing: squash from the MERGE-BASE, and land words must be typed (QUOXON 2026-11-09)
+- **Squashing unlanded commits:** `git reset --soft $(git merge-base HEAD origin/main)`, NEVER `git reset --soft origin/main`. Worktrees share refs, so `origin/main` is often AHEAD of your branch's base, and the soft reset then stages a silent REVERT of everyone else's newer work (the loosen-guard caught it on 2026-11-09 as "deleted tests"; without it, it would have landed). Make a backup branch first; check `git diff --cached --stat` names ONLY your files before committing.
+- **A land is a production deploy: the land word must be typed by the owner IN THE TERMINAL of the session that runs `quox-land`.** The auto-mode classifier refuses a land relayed through another session (even SEER, whose relays are otherwise trusted) and refuses a bare "yes yes". When you need a land, ask for the exact words, e.g. "type: land morningreport", or hand the `! quox-land <worktree>` line. Do not retry through another route.
+- **A PIN-approved pre-approval card does NOT count either (QUOXON 2026-11-10).** `quox ask` card 01K71K82PASPDS85PZKFWBWD2B ("land 4 items overnight when green", answered y with PIN) did not clear the classifier: the overnight `quox-land` was refused. For overnight lands, before the owner sleeps get each land TYPED in this terminal in a form the run can use without asking again, e.g. "land brain cite nums, land chat leaf after VULCAN clean". Better still, land what is ready before they sleep. A card is fine for owner decisions, not for the land itself.
+- **A landed CLI change is not in anyone's `quox` until the stable worktree moves.** The global `quox` runs from `~/quox-dashboard-cli` (detached). After landing anything under `cli/`, refresh it: `cd ~/quox-dashboard-cli && git fetch -q origin main && git checkout -q origin/main && node cli/bin/quox.js --version`. The owner's window auto-restarts onto it. (2026-11-09: /morningreport landed at 20:0x but his window still ran 867886d19 from that morning.)
+- **Never edit `tools/bin/quox-land` in place (TRUST-LAYER 2026-11-30).** It is the live gate every session lands through, and bash reads it while it runs: a direct rewrite (d34530b) broke ROADY's running land with 'syntax error near line 95'. Draft in a copy, get VULCAN's review of the diff, ask QUOXON to pause the land lane, then write with temp-file + `mv` (atomic), push, and tell QUOXON to resume.
+- **`quox-land --build X` does not always rebuild X** (twice on 2026-11-09 the container still ran old code). After every land that should reach a container, run `quox-build X` and grep a changed string INSIDE the running container (see verify skill) before you say "live".
+
 ## Offload: run heavy commands on a pool worker (lease, status, renew, release)
 
 `quox offload` syncs a directory to a leased pool worker VM and runs your command there, with live output and the same exit code. The lease is taken on first use and reused after.
@@ -983,7 +1056,11 @@ quox offload status --worker big         # status of the named worker
 | `--worker <name>` | use your own named worker instead of the shared one (or set `QUOX_OFFLOAD_WORKER`) |
 | `--cores <n>` / `--memory-gb <n>` / `--disk-gb <n>` | size of a newly leased worker |
 
+Gotcha (2026-10-27): the command runs on the worker inside its synced copy (e.g. `/home/hyp/offload/<repo>`), not at your local path. A remote command that does `cd ~/<repo>` first fails with `Permission denied`; run from the repo dir instead: `quox offload -- npx vitest run`. Offload keeps your relative working directory, so to test a subpackage `cd` into it locally first (`cd services/collector && quox offload -- npx vitest run`). A first call can time out (`pool request failed: Request timed out after 30000ms`); retry once.
+
 There is no separate "renew" verb: check expiry with `quox offload status`, then `quox offload --fresh -- true` to take a new lease.
+
+**Agent sessions: name an already-leased worker (PRAXIS + VULCAN, 2026-11-24).** An agent-attached session that runs plain `quox offload -- ...` tries to lease the shared worker and gets `HTTP 403: Leasing a pool VM requires a human caller`. Leasing is human-only, but USING a worker a person already leased is not: run `cd services/collector && QUOX_AS=self quox offload --worker w2 -- npx vitest run` (or `export QUOX_OFFLOAD_WORKER=w2` / `w3`). `QUOX_AS=self` is what the global `--as self` flag (placed before the verb) folds into (bin/quox.js, quox#772), so the two forms are the same call. The 403 is not "offload is unavailable"; it means "pick a leased worker". The expiry warnings it prints name the human renew command. If a run dies mid-way ('client_loop: send disconnect: Broken pipe' then 'lost the offload lock ... rerun it'), rerun it on the OTHER leased worker (w2 <-> w3); never fall back to running the suite on dev01 (WEB-TERMINAL 2026-11-24 did, QUOXON flagged it).
 
 ## Gotcha: never run `quox offload` from $HOME (2026-10-17)
 **Adding a new `quox` CLI verb (leaf) needs two registrations in the same commit,** or main goes red: (1) a row in the collector's quox_cli policy file, classifying what chat may do with it (for example, a TTY-only replay like `quox welcome` is refused from chat with a reason), checked by services/collector/test/quoxCliPolicy.test.js; (2) a claim in the matrix domain map, checked by the matrix-drift CLI-tree tests. Never add the leaf to the pinned "uncovered" list to get green. (2026-10-17: `quox welcome` landed without both and turned main red.)
@@ -991,6 +1068,7 @@ There is no separate "renew" verb: check expiry with `quox offload status`, then
 **tmux pty captures: ALWAYS use a private socket.** `tmux kill-server` (or `kill-session`) with no `-L`/`-S` acts on the shared default server, which every session on the box lives in. On 2026-10-17 at 20:25:06 a QUOXON UX worker cleaning up its test pane ran `tmux kill-server`, and every owner and Claude session on <dev-box> was booted. Every tmux call in a test or capture runs as `tmux -L <your-own-name> ...`: new-session, send-keys, capture-pane, kill-server.
 
 `quox offload` rsyncs the current directory to the shared pool worker. Run from `~`, it copies the whole home directory, fills the worker's disk ("No space left on device"), and blocks every session's `quox-land`. To lease only, run it from an empty directory (`mkdir -p /tmp-free/scratch/empty && cd` there, then `quox -p <human> offload --fresh -- true`). For tests, run it from the worktree.
+**Stale since offload's repo guard (seen 2026-11-10):** offload now REFUSES outside a git repository ("offload must run from inside a git repository ... pass --dir <repo-root>"), so both the empty-dir recipe above and a bare re-lease from `~` fail. The renewal line to hand the owner names the worker AND a repo: `quox -p moo offload --fresh --docker --worker w2 --dir ~/skillrights -- true` (a small repo syncs fast; repeat with `--worker w3`; matches quoxpert-hyperion). The first sync of a big repo takes more than 2 minutes, so a `!` prompt backgrounds it; the lease is granted early (check `quox offload status`). Agents then pick the worker with `QUOX_OFFLOAD_WORKER=w2` (quox-land honours it).
 
 ## Gotcha: `quox offload -- "<compound command>"` runs the string as a path (2026-10-17)
 After `--`, offload execs the arguments, not a shell line. `quox offload -- 'cd services/collector && npx vitest run'` fails with `<synced dir>/cd services/collector && ...: No such file or directory`. Put compound steps in a script inside the synced worktree (untracked is fine) and run `quox offload -- bash ./run.sh`, or pass `bash -c '<line>'`. A named worker (`--worker <name>`) cannot be leased from an agent profile (HTTP 403); agent sessions reuse the shared worker. Two offloads from different worktrees can run on the shared worker at once (each syncs to its own dir).
@@ -1019,3 +1097,19 @@ then confirm each `--check` (leaf-policy, sync-cli-leaf-policy, export-leaf-tree
 - Check the leaf CLASS the policy assigns: the method scan reads the whole command FILE, so a read verb sharing a file with a PATCH verb (e.g. `research domains list` beside `add`/`remove`) comes out `write`. Fix it with a reasoned entry in `OVERRIDE` in scripts/matrix/leaf-policy.mjs; never hand-edit the JSON.
 - Writes that change what agents may fetch or do should be `write` (approval card from chat, a direct ask exempt), not `read`.
 - Run the regeneration on <dev-box> with `quox-deps` linked: offload false-reds the cli-parse checks.
+
+## Gotcha: TUI status-row producers in tools/bin are LIVE the moment you save (2026-11-11, QUOXON)
+`quox-qpe-row` and the other rows producers (`~/bin/*` -> `~/.claude/skills/tools/bin/*`) are read by every running quox TUI on its next refresh: there is no merge gate. On 2026-11-11 a half-finished edit rendered "PASS577/68884%" in the owner's window for several minutes. Iterate on a COPY (`cp quox-qpe-row /tmp/qpe-wip; QPE... /tmp/qpe-wip all --json --board <saved board>`), render it through the real RowsBar at the owner's widths (72/73, 86, 125 cols), and only then swap it in with one `mv`.
+
+### Slot listener discipline (QUOXON 2026-11-12, lapsed twice in one day)
+- `quox slot wait` exits after each batch of messages. Re-arm it in the SAME turn you read the batch (save the printed `resume cursor` to a file first, then start the next wait with `--since <cursor>` via Bash run_in_background). Reading a batch and moving on without re-arming left the slot deaf for ~1h twice.
+- Never `&` / `disown` a listener (it can't notify and leaves a second waiter); kill a stray one by PID.
+- A timed-out read during a collector restart is not a lost message: re-read from the saved cursor once /health is 200.
+
+- `quox slot ack` takes `--slot <name>` and REFUSES `--session` (unlike say/wait/join): `quox slot ack --slot <your-slot> <bc_id>`. A poke/urgent broadcast stays "acknowledged 0/1" until you do this; replying with say does not count (QUOXON 2026-11-12).
+
+## Gotcha: a new Quoxon slash command needs a commandShort row (2026-11-15, AGENT-SESSIONS)
+Adding a REGISTRY entry in `cli/lib/quoxon/commands.js` is not enough: the palette row falls back to the long `desc`,
+and `cli/test/quoxon/polish5.test.jsx` ("every command row is at most 54 characters") turns main red. Add a short
+lowercase line to `cli/lib/quoxon/commandShort.js` in the same commit, and run polish5 with the targeted tests
+(`/orchestrator` landed without one and gated every --cli land until 0f528f421).

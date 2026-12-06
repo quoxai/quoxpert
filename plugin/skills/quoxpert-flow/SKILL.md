@@ -89,7 +89,7 @@ org, pick one first: `quox org list` / `--org <slug>` on any command.
 | `quox workflow` | list, get, create, update, delete, run, publish, apply (declarative YAML/JSON), validate, import-n8n, import-objective |
 | `quox run` | list, get, create, cancel, resume: workflow **runs** (executions of a published workflow) |
 | `quox trigger` | webhooks, schedules, events (list active subscriptions), workflow-activate/deactivate, pause/resume (a schedule), webhook-fire (test-fire an inbound webhook) |
-| `quox objective` | create, list, get, start (decompose into tasks), approve (execute the decomposed plan) |
+| `quox objective` | create, list, get, start (decompose into tasks), approve (execute the decomposed plan), retry, checkpoints, approve-checkpoint / deny-checkpoint `<objectiveId> <checkpointId>` (one HITL checkpoint, not the plan), cancel, halt (unconditional human stop of a RUNNING QLoop loop), archive `<objectiveId> [--why]` (ENDED objectives only, a person only, never deletes) |
 | `quox skills` | list, show, run, review (QSKL-SAFETY queue), library, from-execution (crystallise), promote-draft, rollback-to-version |
 | `quox aee` | store, get, query, conversations, stats: raw AEE envelope inspection |
 <!-- quoxpert:generated:end command-map -->
@@ -127,6 +127,65 @@ A workflow must be published/active before it can execute:
     quox workflow run <workflowId> --input '<json>'   # prints the runId (workflow must be published)
     quox run get <runId>                              # status, failedStep, failure/error code, retry hint
 Re-run `quox run get <runId>` to follow progress (poll it); `quox workflow run` and `quox run get` have no `--watch`/`--follow` flag (checked with `--help`, 2026-10-26). `quox run resume <runId>` only continues a PAUSED run; find failed ones with `quox run list --workflow <id> --status failed`.
+
+### 4c. Check whether a step was refused (objective get, run get)
+    quox objective get <objectiveId>   # each task's status; a step the governance layer refused is FAILED with the refusal reason (from the collector's per-call tool_outcomes: ok / failed / denied)
+    quox run get <runId>               # for a workflow run: status, failedStep (node name + id), failure/error code
+- Start there, not with `aee query`: it reads a step's outcome in one call. `quox aee query` / `quox aee get <envelopeId>` is only the deeper envelope trail (see 5) when you need the per-layer policy decision behind it.
+
+### 4d. A plain HTTP check that reports the status code (the `call` node)
+`call` is the plain HTTP request step (no AI). Verified from quoxflow
+`src/executors/call.executor.ts` (2026-11-05): config `{ url, method: 'GET',
+headers?, params?, body?, timeout?, retry? }`; a 2xx answer gives the step output
+`{ status, statusText, headers, data }`, so the next node reads the HTTP status
+code as `input.status` (e.g. a `notification:deliver` message
+`"quox.ai answered ${input.status}"`). A 4xx/5xx answer FAILS the step (an
+HttpError carrying the status), it does not return the code; wrap it in
+`error:try`/`error:catch` if a down site must still deliver a message. The URL is
+SSRF-guarded (public hosts only). Weekday 08:00 site check:
+
+    trigger:schedule { expression: "0 8 * * 1-5", timezone: "UTC" }
+      -> call { url: "https://quox.ai", method: "GET" }
+      -> notification:deliver { title: "site check", message: "quox.ai answered ${input.status}" }
+
+### 4f. Use an earlier step's output in a later step's text (verified 2026-11-05)
+Verified from quoxflow `src/expression/template.ts` (the title/message interpolator
+for `notification:deliver` and `human:task`) and `src/core/execution.ts`
+(`nodes.<id or name>.{input,output}`):
+
+    ${input.status}                the previous step's output (what this step received)
+    ${nodes.c1.output.status}      canonical: any earlier step by id (or name); works on every engine build
+    ${c1.status}                   shorthand for nodes.c1.output.status
+    ${c1.output.status}            shorthand; and {{c1.output.status}} (Handlebars is rewritten to ${...})
+
+Example: call step id `c1`, then `notification:deliver { message: "quox.ai answered
+${nodes.c1.output.status}" }` delivers "quox.ai answered 200". Write the canonical form.
+- **Until quoxflow a6e9fe8 is deployed, `{{c1.output.status}}` / `${c1.output.status}`
+  deliver the LITERAL text and the run still completes** (the shorthand rewrote it to
+  `nodes.c1.output.output.status`, and an unresolvable reference fell back to the
+  original string). SEER caught this on wf-1793854076021-p8cz2q.
+- After a6e9fe8: an unresolvable reference fails the step `TEMPLATE_UNRESOLVED`
+  naming the expression (nothing is delivered), and create/update answer 400 for a
+  reference to a node not in the workflow, or a call output field other than
+  `status, statusText, headers, data`.
+- Verify a test run by what it DELIVERED, not by `status: completed`: chat's
+  `execute_workflow` / `get_execution` return `delivered` (each step's title and
+  message) and `delivery_ok` (false when a `{{...}}`/`${...}` marker is left); from the
+  terminal, `quox inbox list` shows the delivered item's text.
+
+`data:transform` cannot make a request (it only evaluates an expression), and
+chat's `web_read` tool reads page text with no status code: neither replaces `call`.
+A refused HTTP-looking node type (`http:get`, `fetch`, ...) now says so in its 400.
+
+### 4e. Repair a workflow in place: update, never delete + recreate
+To fix a workflow you just built (missing trigger, wrong step), edit it in place:
+chat's `update_workflow` tool (collector, 2026-11-05) or `PUT /api/workflows/<id>`
+(`quox workflow apply -f` with the id, `--force` in a non-TTY). Send the COMPLETE
+new `nodes` and `edges` (they replace the old ones; `get_workflow` /
+`quox workflow get <id>` first). `delete_workflow` is only for removing a workflow:
+it is held for the user's approval (destructive default gate, quox#1290), so a
+delete-then-recreate repair stalls the turn on a card. If the workflow is already
+active, deactivate then activate it so the trigger picks up the new graph.
 
 ### 5. Fetch the details of a workflow run by id (`quox run get`) and inspect its envelopes
     quox run list --limit 20               # recent runs, newest first
@@ -187,6 +246,7 @@ directory (never a .env, key or config file).
     # -f/--file is required: it reads a template FILE (a bare template
     # object, or { template, schedule, options }), not a --template <id> flag.
     # Optional: --cron <expr>, --timezone <tz>, --activate, --include-approval-gate
+    # Both imports are stored NOT active unless --activate (owner decision 2026-11-05).
 
 ### 12. Route an approval-gated step (HITL)
 When a workflow node hits the approval-gate executor, the run pauses and a
@@ -204,10 +264,10 @@ HITL inbox item is created. Approve/deny from the inbox, then resume the run:
   (`$.now()`, `$.uuid()`, `$.base64Encode/Decode`, `$.jsonPath`). The
   top-level workflow JSON key is `variables`, but inside any expression
   (data:transform, flow:condition, `${...}` config interpolation) it is
-  `vars`. Writing `variables.x` throws `variables is not defined` and fails
-  the node with TRANSFORM_FAILED. Several SHIPPED examples
-  (codebase-integrity-guard.json) get this wrong and cannot run as written.
-  Standard ECMAScript built-ins (Date, Math, JSON, String) ARE available —
+  `vars`. (`variables` is now also bound as an alias of `vars`, quoxflow
+  src/expression/engine.ts, fleet #466, so old `variables.x` expressions run;
+  write `vars` in new ones.)
+  Standard ECMAScript built-ins (Date, Math, JSON, String) ARE available:
   only Node APIs (require/process/Buffer) are absent.
 
 - **A `trigger:webhook` delivers the POST body at `input.data`, not
@@ -239,6 +299,21 @@ HITL inbox item is created. Approve/deny from the inbox, then resume the run:
   paused run. For a node-level trace beyond `run get`, use
   `quox trace` (see the CLI skill).
 
+- **Creating a workflow does NOT arm it; arming is opt-in** (owner decision 2026-11-05, "opt-in yes"; replaces
+  the quox#1540 "armed on create" behaviour). quoxflow's `POST /api/workflows` stores a new workflow `active: false`
+  and registers no trigger unless the body carries `activate: true` (a non-boolean is a 400; the flag is never stored
+  in the definition). An upsert of an existing id keeps its active flag. The same rule covers `import-n8n`
+  (`options.activate`) and `import-objective` (`options.activate`): without it the import is stored inactive, so the
+  startup bootstrap never arms it. Surfaces: `quox workflow create --activate`, `quox workflow apply -f <file>
+  --activate` (create path only; an update never changes arming), `quox workflow import-n8n --activate`; chat's
+  create_workflow / deploy_template take `activate` (create_workflow's old `deploy` is an alias) and the model sets
+  it only when the user asked THIS turn to schedule it / turn it on ("make a weekday 8am workflow and turn it on"
+  arms; "make a weekday 8am workflow" does not). A not-armed result says "NOT active" and offers "turn it on" ->
+  activate_workflow; a follow-up "turn it on" / "arm it" / "activate it" is routed to activate_workflow. Arm later
+  with `quox trigger workflow-activate <id>`. The create/update answers still carry `trigger_state` (`active`,
+  `armed`, `next_run_at`, per-node `schedules`, `stale`); check with `quox workflow schedule <id>` (Next Fire).
+  A plain-created `trigger:webhook` workflow has no registered webhook path until armed, so its ingress answers
+  404 (a manual `quox run create --workflow <id>` still runs it).
 - **`workflow validate` validates the stored copy, not your local file.**
   `apply` first, or you're validating stale content.
 - **A workflow must be published before `workflow run` will execute it.**
@@ -254,6 +329,22 @@ HITL inbox item is created. Approve/deny from the inbox, then resume the run:
   check `quox inbox list --status pending` before assuming a run is stuck.
 - **QSKL vs Quoxpert**: see the root `quoxpert` skill's "What Quoxpert is NOT"
   section for the full disambiguation.
+- **Run an engine workflow with `quox run create --workflow <id>`, then
+  `quox run get <runId>`** (proven 2026-11-05, quox#1507). An engine workflow
+  needs a trigger node (`trigger:webhook` works for a manual run) or the run
+  fails `NO_TRIGGER`. Three traps: `quox workflow publish` refuses a workflow
+  made by `quox workflow create` (it lives in the engine store; its message
+  points back at `workflow create`, use `quox trigger workflow-activate`);
+  `quox --json workflow run <id>` printed nothing; and `run create --wait`
+  prints only "The server hit an error." for a FAILED run, because the
+  engine's sync execute answers 500 with the run record. Use the async run +
+  `run get` to see the failure line.
+- **action:tool failures name their cause** (quoxflow e6cb311): a tool that
+  answers `success:false` fails the step `TOOL_FAILED: <tool> failed: <text>`.
+  An RBAC refusal reads `Agent quoxflow is not authorized to use <tool>`: the
+  fix is the quoxflow grant in the collector's `AGENT_TOOLS.quoxflow`.
+  `slot_say` is granted (posts as `quoxflow (agent)`); the run's org rides as
+  `org_id`, so org-scoped tools work from a workflow.
 
 <!-- >>> tips (generated by sync-quoxpert-tips; do not edit) >>> -->
 ## Tips users see

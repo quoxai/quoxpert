@@ -71,7 +71,7 @@ Two CLIs, built in verb-for-verb parity, both wrapping the same server API:
 Shared verb set: `roadmaps`, `list [roadmap] [--lens focus|tier|all]`, `focus
 [roadmap]`, `show <id>`, `timeline [roadmap] [--weeks N]`, `status <id> <STATUS>
 [--confirm-owner]`, `note <id> <text...>`, `phase <id> tick|untick <seq> | add
-<title> | rename <seq> <title...> | remove <seq>` (remove renumbers the remaining phases), `plan <id> [--edit] [--history]`, `move <roadmap> <id> <position>`.
+<title> | rename <seq> <title...> | remove <seq>` (remove renumbers the remaining phases), `plan <id> [--file <path|->] [--edit] [--history]`, `move <roadmap> <id> <position>`.
 Every command supports `--json` (standalone: a flag; parity: `--output json`).
 
 **`<id>` is the stream CODE (e.g. `GITQ`, `VULCAN-DASH`), NOT the `#NNN` number.**
@@ -92,7 +92,7 @@ rejected; a `phases` array of strings in the JSON is silently DROPPED, add
 phases afterwards one at a time with `quox plan phase <id> add <title>`; a
 `plan` field in the JSON is also silently dropped AND `update <id> plan` is
 rejected ("no fields provided"), set the plan doc with
-`EDITOR=<script-that-writes-$1> quox plan plan <id> --edit` (EDITOR must be a bare executable path: it is spawned without a shell, so `EDITOR="cp file"` fails ENOENT; write a 2-line wrapper script). Verify with
+`quox plan plan <id> --file plan.md` (or `--file -` for stdin; writes a new version only if the body changed, refuses an empty body; built 2026-11-10 on session/qintel-1a, ships in the next quoxcli release). On an older CLI without `--file`: `EDITOR=<script-that-writes-$1> quox plan plan <id> --edit` (EDITOR must be a bare executable path: it is spawned without a shell, so `EDITOR="cp file"` fails ENOENT; write a 2-line wrapper script). Verify with
 `quox plan show <id> --json` that phases and plan actually landed),
 `quox plan update <id> <field> <value>` (PATCHes most fields;
 `notes` appends instead of overwriting, `priority` is refused, use `move`;
@@ -138,9 +138,24 @@ quox plan phase <streamCode> tick <seq>
 quox plan phase <streamCode> untick <seq>
 quox plan phase <streamCode> add <title>
 quox plan phase <streamCode> rename <seq> <title>
+
+> Gotcha (2026-11-09, WAZ): during a collector restart a `quox plan phase ... add` can print a service error yet still
+> have written the phase. Before retrying an add that errored, run `quox plan show <id>` and check; a blind retry made a
+> duplicate phase (fixed with `quox plan phase <id> remove <seq>`).
+
 quox plan phase <streamCode> remove <seq>               # renumbers the remaining phases
 quox plan move <roadmap> <streamCode> <position>        # 1-based
 quox plan roadmap create --org <orgId> --id <roadmapId> --title <title> [--description <text>]
+quox plan                                               # bare = the brief (same as quox plan brief)
+quox plan brief [roadmap] [--top <n>] [--days <d>]      # ONE screen: top priorities, needs you, unblock first (whole chain), moved this week, stale
+quox plan watch [roadmap] [--interval <sec>]            # live board (TTY): redraws the brief + a ticker of status flips, phase ticks, notes
+quox plan focus [roadmap] [--all]                       # capped: needs you + 12 in flight + stale count; --all = the old full list
+quox plan show <id> [--full]                            # newest 5 notes (280 chars each) + plan first 40 lines; --full = everything
+quox plan followups [roadmap] [--status OPEN|...] [--stream <id>]   # follow-ups (server: action items; auto on BLOCKED/DECISION_NEEDED, plus manual). Renamed from actions 2026-11-08 (collided with Action Tracker `quox actions`); old verbs are hidden aliases
+quox plan followup add <streamId> <title...> [--due <iso>] | followup done <id> | followup status <id> <STATUS>
+quox plan list|focus|timeline ... --scope <scope> [--dev-server <hostId>]   # dashboard scope filters (timeline: --scope only)
+quox plan roadmap archive|unarchive <id>                # hides a roadmap from lists, search and chat; its stream writes 409; reads by id still work
+quox plan roadmaps --archived                           # include archived roadmaps
 ```
 
 - `note` appends and never replaces; `phase` takes its verb as the second word, not a flag.
@@ -152,7 +167,7 @@ quox plan roadmap create --org <orgId> --id <roadmapId> --title <title> [--descr
 Since the 2026-07-25 cutover, `quoxplan_*` is the only live tool family for
 roadmap work (the older `roadmap_list`/`roadmap_show`/`roadmap_stats` tools
 still exist but now read the frozen, stale `STRATEGIC_ROADMAP.json` archive,
-treat any answer from those as out of date). Three read-only tools:
+treat any answer from those as out of date). Read-only tools (reach for `quoxplan_brief` FIRST for any priorities / blocked / what-next / what-changed question; `quoxplan_search` finds streams by text; `quoxplan_streams` takes `status` + `limit` and returns `roadmap_total`, `returned`, `truncated`, `unmet_deps`):
 
 - `quoxplan_roadmaps`, roadmaps with status-count breakdowns.
 - `quoxplan_streams`, streams in one roadmap (`lens=focus|tier|all`).
@@ -160,8 +175,13 @@ treat any answer from those as out of date). Three read-only tools:
   latest notes, plan excerpt, dependencies/dependents, recent events. Reach
   for this before answering any stream-specific question.
 
-Four write tools:
+Write tools (ROADY holds all six; quox holds none of the create/phase ones and
+delegates "create a stream" asks to ROADY):
 
+- `quoxplan_create_stream`, creates a stream; `depends_on`, `parent_id`, `tier`,
+  `tags`, `summary` can ONLY be set here (no chat tool edits them afterwards;
+  use `quox plan update` from the terminal).
+- `quoxplan_add_phase`, appends a phase, or inserts it at `seq`.
 - `quoxplan_add_note`, appends a note to a stream.
 - `quoxplan_set_status`, sets status; refuses `COMPLETE` locally without even
   calling the server, agents cannot mark a stream done directly.
@@ -170,7 +190,7 @@ Four write tools:
   owner-approval card in the Inbox instead of writing directly. The stream is
   marked `COMPLETE` only once the owner approves; denying it does nothing.
 
-**Witnessing.** The four write tools route through the collector's own
+**Witnessing.** The write tools route through the collector's own
 `/api/v1/quoxplan/*` proxy (not a direct hop to the QuoxPlan server), which is
 the boundary where AEE emission and WARD witnessing happen, so agent writes
 are witnessed today, same as a `quox plan` CLI write or a dashboard edit. The
@@ -200,6 +220,31 @@ filters. Action items auto-emit on a stream entering `BLOCKED` or
 
 ## Gotchas
 
+- **A write that 'timed out' may have LANDED: read back before you retry (VoiceQ 2026-11-09).** `quox plan note` returned `The server did not answer within 30 seconds` while the collector was slow, the note was in fact appended, and the retry wrote it twice (notes are append-only, so the duplicate stays). After any timeout on a write, `quox plan show <id>` and look for your text before re-sending. Same rule for `quox gripe` ("no issue link came back": search the repo first).
+
+- **`quox plan add` used to IGNORE `roadmap_id` in the JSON** and put the stream in the FIRST roadmap (2026-11-09: a seed
+  filled the wrong roadmap with 9 streams; streams cannot be moved between roadmaps, only renamed). Fixed 57396d78a: the
+  JSON roadmap_id is honoured and a `--roadmap` mismatch is refused. On an older CLI, always pass `--roadmap`.
+- **Fresh fixture per proof run, not a reset:** notes are append-only, so a reset fixture accumulates history that leaks
+  into chat answers (SEER journey QC fail). Pattern (`scripts/matrix/scratch/seed-quoxplan-kestrel-fresh.sh`): rename the
+  old streams out of the way (rename cascades; do it BEFORE archiving, archived streams refuse writes), archive the old
+  roadmap, create a new one with the same NAME, and have cases find it with a pick on `roadmaps[name=...].id`.
+
+- **For "what matters / what next / what's blocked / what changed", read the BRIEF, never the full list (2026-11-08, QUOXPLAN-TERMINAL).**
+  `quox plan brief` (or `GET /roadmaps/:id/brief`, chat `quoxplan_brief`) summarises a 597-stream roadmap in ~40 lines with
+  WHOLE-roadmap totals. Before it existed, chat quoted "16 of 167" (167 was the focus-lens count) and read raw `depends_on`
+  as "blocked by", including finished deps. Say "depends on unfinished X" unless the status is BLOCKED. `unblockers[]`
+  ranks by `unblocks_total` (the whole downstream chain) and names it in `unblocks_chain`: a stream that is itself waiting
+  (payments waits on the bank) frees less than the root it waits on.
+- **Action items auto-raise only on a status TRANSITION.** A stream created already BLOCKED/DECISION_NEEDED (via `add`
+  JSON) gets no auto action item. Fixtures must reach those statuses with `quox plan status`. Same fixture lesson: `phase add`
+  is not idempotent; a re-run seed doubles every phase (chat then faithfully reports "3 of 10"). Reference seed:
+  `quox-dashboard/scripts/matrix/scratch/seed-quoxplan-harbour-bikes.sh` (fictional, scratch org, idempotent, resets).
+- **A new CLI verb that makes a GROUP invocable (bare `quox plan`) needs a chat policy entry** or quox-land fails
+  `quoxCliPolicy` "policy file drift": add it to `scripts/matrix/leaf-policy.mjs` OVERRIDE + GROUP_ACTION_PATHS and pin it
+  in the test's uncovered list (precedent 552954132). New leaves get rows from `scripts/regen-cli-index.sh`; check a write
+  verb is classed write (a PATCH hidden in a closure was once classed read).
+
 - **COMPLETE is owner-gated, no exceptions.** The API rejects it without
   `confirm_owner: true`; agents route through `quoxplan_request_complete`
   (HITL), never around the gate.
@@ -210,6 +255,16 @@ filters. Action items auto-emit on a stream entering `BLOCKED` or
   the bare `:3107` server directly. If a write needs evidence for the real
   `quox-strategic` roadmap, use `quox plan`, the dashboard's Edit mode, or
   ROADY's tools, not the standalone CLI.
+- **Chat (`quoxplan_*` tools) and `quox plan` can disagree on org access (found 2026-11-06).**
+  The collector proxy behind `quox plan` has been per-org since 2026-08-20 (each org sees its own
+  roadmaps), but the chat tools kept an owner-org-only gate, so in any org other than the instance
+  owner's (e.g. scratch `quox-proof-scratch`) chat answers "QuoxPlan is not available to this
+  organisation" while `quox plan` works. Fix on branch `session/quoxplan-journey` (quox 1acd028d3),
+  held for an owner-signed test change. Until it lands, chat-driven QuoxPlan proofs only run in the
+  owner org; drive and prove scratch QuoxPlan state with `quox plan`, and read a chat refusal there
+  as this gap, not a missing licence. Delete this bullet once the fix is on main.
+- **No verb deletes or archives a stream** (`quox plan` has add/update/rename/status only; gripe
+  quoxai/quox#1586). Proof cases that create streams leave them behind; tag them with the run id.
 - **Never restore from the JSON mirror without the owner's word.** The importer
   (`npm run import:roadmap` in `server/`) wipes-and-reinserts `quox-strategic`
   from the frozen archive file. It refuses to run (exit 2) unless
@@ -266,3 +321,11 @@ Quox shows these one-line tips to users (`quox tips`). Know them so you can poin
 
 - **Roadmap in QuoxPlan**: `quox plan focus` (beta; shows when: plan)
 <!-- <<< tips <<< -->
+
+## Gotcha: plan writes in the proof org are blocked in auto mode (2026-11-09, AGENT-SULLY)
+`quox -p objeng plan add|phase ... add|remove` (seeding or tidying the proof-engine fixture roadmap) is denied by the Claude Code auto-mode classifier as "Modify Shared Resources", and an owner "yes" typed in a slot does NOT clear it (denied twice, then a third time for removes). Do not retry and do not route around it: send each one as a RUN REQUEST (`quox slot say hitl --room --session <YOU> --run '<one command>' "<why>"`, see quoxpert-quoxslots), never as text for the owner to copy and paste (owner 2026-11-10). One command per request (a multi-line paste lost the JSON argument once). When removing, give the highest phase seq first, since remaining phases renumber, and re-read `quox -p objeng plan show <id>` right before sending: the leftover set changes as other sessions run cases (on 2026-11-10 seq 7 was already gone).
+
+## Gotcha: what chat CANNOT do yet (audit 2026-11-09, ROADY S2)
+- No chat tool writes or reads the FULL plan doc (`quoxplan_stream_brief` shows ~600 chars). The server has `PUT /streams/:id/plan` (versioned); from chat, a plan doc can only be added via the terminal: `quox plan plan <id> --file <path|->` (next quoxcli release; older CLIs: `--edit` with an EDITOR wrapper script). Chat plan-doc tools are QUOXPLAN-TERMINAL phase 10.
+- No chat tool edits `depends_on`/tier/tags/parent after creation, reorders, renames streams/phases, or adds follow-ups (`quoxplan_followups` is read-only). Terminal equivalents: `quox plan update|move|rename|phase rename|followup add`.
+- The standalone `quoxplan` CLI fails "service key required" for reads AND writes (`quoxplan show`, `quoxplan note` both refused, 2026-11-21 TRUST-LAYER); use `quox plan show <id> --full` and `quox plan note <id> <text>` (governed, witnessed).

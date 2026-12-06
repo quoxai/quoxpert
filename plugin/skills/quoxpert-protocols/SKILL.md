@@ -111,8 +111,9 @@ governance data two ways on an existing QuoxCORE instance:
 |---|---|
 | `quox aee` | `store`, `get <id>`, `query`, `conversations`, `stats` |
 | `quox governance` | `policy`, `template`, `approval`, `ward`, `evidence`, `traces`, `certify <runId>`, `cert` |
-| `quox governance ward` | `status`, `chains`, `entries`, `verify` |
+| `quox governance ward` | `status`, `chains`, `entries`, `tips`, `verify` |
 | `quox governance cert` | `get <certId>`, `for-run <runId>`, `list`, `stats` |
+| `quox evidence` | `status` (instance admin), `bundle [conversation]` (signed offline evidence zip), `verify <file.zip>` |
 | `quox volt` | `verify <file>`, `inspect <file>`, `export <file>`, `fetch <runId>`, `summary <file>`, `accept <runId>`, `acceptance <runId>` |
 | `quox trace` | `list`, `get <identifier>`, `simulate <identifier>`, `compare`, `replay`, `comparison`, `correlation` |
 <!-- quoxpert:generated:end protocol-table -->
@@ -225,12 +226,14 @@ log or another tool's output and asks "what was this."
 ### 2. Query envelopes by correlation/time/type
 ```bash
 quox aee query --type task --limit 20
-quox aee query --from 2026-07-01 --to 2026-07-10
+quox aee query --after 2026-07-01 --before 2026-07-10
+quox aee query --corr <correlation-id>
+quox aee query --from agent.cipher --intent quox.chat
 ```
-`--limit` defaults to 50. For a specific conversation thread, filter by `corr`
-via the MCP `query_envelopes` tool's `corr` argument (the CLI's `aee query`
-doesn't expose `--corr` directly; use `aee conversations` or the MCP tool for
-that).
+`--limit` defaults to 50. `--from`/`--to` filter by envelope SENDER and
+RECIPIENT (e.g. `human.adam`), not by date; dates are `--after`/`--before`
+(ISO timestamps). `--corr` narrows to one conversation (find ids with
+`quox aee conversations`).
 
 ### 3. Trace an envelope's causality chain
 Via chat: ask Claude to "trace envelope `<id>`'s chain": invokes the MCP tool
@@ -279,11 +282,13 @@ filters only, narrower than the CLI's evidence query).
 
 ### 8. Verify a downloaded VOLT evidence bundle offline
 ```bash
-quox volt verify <bundle.json|events.ndjson> [--strict]
+quox volt verify <bundle.json|events.ndjson> [--strict] [--key <pubkey|file>] [--trusted-keys <file>]
 ```
 Runs VOLT's independent verifier against an exported bundle: checks event
 hashes, chain integrity, and (if present) attachment hash matches and
-signatures. `--strict` also fails on warnings, not just hard failures. Use
+signatures. `--strict` also fails on warnings, not just hard failures (and unsigned or
+unpinned signatures fail). Pin the signer with `--key` (repeatable) or
+`--trusted-keys <file>`. Use
 this for bundles handed to an external auditor: verification doesn't require
 network access to the originating collector.
 

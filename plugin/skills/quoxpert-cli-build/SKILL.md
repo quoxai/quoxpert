@@ -35,15 +35,13 @@ Command reference generated from the live `quox` help tree. It lists the verbs t
 
 ```
 quox agent activate <agentId>   # Activate an agent
+quox agent attaches   # List every live agent attach in the org (agent, splinter, session, lease, heartbeat, expiry)
 quox agent deactivate <agentId>   # Deactivate an agent
 quox agent delete <agentId>   # Delete an agent
 quox agent get <agentId>   # Get agent details
 quox agent grant-attach-all <userId>   # Grant a user permission to attach as ANY agent in the org, present and future (org admin only)
 quox agent revoke-attach-all <userId>   # Revoke a user's roster-wide (attach-any) grant (org admin only)
 quox agent slot <agentId>   # Show which slot an agent is bound to (the only slot a user-made agent may post to)
-quox agent tool assign <agentId>   # Assign a tool to an agent
-    --tool <toolId>   # tool ID
-    --access-mode <mode>   # access mode (default: "full")
 quox agent tool list <agentId>   # List tools assigned to an agent
 quox agent tool revoke <agentId>   # Revoke a tool from an agent
     --tool <toolId>   # tool ID
@@ -99,11 +97,12 @@ quox tool create   # Create a new tool
     --spec <json>   # tool spec as JSON string
 quox tool delete <toolId>   # Delete a tool
 quox tool get <toolId>   # Get tool details
-quox tool install <toolId>   # Install a tool from the catalog
+quox tool installed   # List catalog tools installed in this organization (what `tool install` added)
 quox tool list   # List tools in the organization
     --type <type>   # filter by type: mcp, function, api, script, workflow
     --status <status>   # filter by status: active, draft
 quox tool publish <toolId>   # Publish a tool
+quox tool uninstall <toolId>   # Disable a catalog tool installed with `tool install` (soft: the row is kept, marked disabled)
 quox tool update <toolId>   # Update a tool
     --name <name>   # new name
     --description <desc>   # new description
@@ -173,14 +172,11 @@ quox plugin data list <pluginId>   # List data keys for a plugin
 quox plugin data set <pluginId> <key>   # Set a plugin data value
     --value <value>   # value to store (JSON is parsed automatically; otherwise
     --scope <scope>   # org|user (default: "org")
-quox plugin enable <pluginId>   # Start a licensed plugin from its prebuilt image on this self-hosted install (QuoxPlan for now).
-    --dir <path>   # the install directory (default: the one Getting started
 quox plugin get <pluginId>   # Show plugin install details
 quox plugin revocations add   # Revoke a signer key or a bundle digest
     --signer-key <hex>   # raw Ed25519 public key (64 hex), as in signature.json
     --bundle-digest <hex>   # sha256 of plugin.esm.js (64 hex), as shown by quox
     --reason <text>   # why (kept in the audit trail)
-quox plugin revocations list   # List revocations
 quox plugin revocations remove <revocationId>   # Lift a revocation
 quox plugin secrets delete <pluginId> <name>   # Delete a plugin secret (admin only)
 quox plugin secrets list <pluginId>   # List secret metadata for a plugin (no plaintext)
@@ -218,7 +214,6 @@ quox powers restore <toolDefId>   # Restore a previously archived hosted-repo po
 
 ```
 quox workflow delete <workflowId>   # Delete a workflow
-quox workflow schedule <workflowId>   # Show whether a workflow's schedule trigger is registered with the live scheduler, and its next fire time
 quox workflow steps list <workflowId>   # List steps of a workflow
 quox workflow steps set <workflowId>   # Set workflow steps (replaces all)
     --steps <json>   # steps as JSON array
@@ -226,17 +221,6 @@ quox workflow update <workflowId>   # Update a workflow
     --name <name>   # new name
     --description <desc>   # new description
     --status <status>   # new status
-```
-
-### quox run
-
-- Manage workflow runs
-
-```
-quox run create   # Start a new workflow run
-    --workflow <id>   # workflow ID
-    --input <json>   # input data as JSON
-    --wait   # engine workflows: wait for the run to finish (up to 10
 ```
 
 ### quox prompt

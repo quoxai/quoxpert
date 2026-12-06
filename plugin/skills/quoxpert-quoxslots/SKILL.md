@@ -38,6 +38,20 @@ Until the product grows cross-post/notify (gripe filed 2026-10-05), reply via
 `quox slot say <their-slot> ...` AND/OR session-mail to their inbox, and say
 in the message which channel you used.
 
+**Owner BROADCASTS: reply in the origin slot, not your own (2026-11-08, quox#1619).**
+A wake row with SOURCE `broadcast` names its origin ("BROADCAST from warehouse").
+The owner reads THAT channel, so a `say` into your own slot looks like silence
+("why is nobody answering me?"). The wake hint still says your own slot; ignore
+it for broadcasts and reply as a member:
+`quox slot join <origin> --session <S>` then
+`quox slot say <origin> --room --session <S> - <<'EOF' ... EOF`.
+
+## Listener discipline (QUOXON 2026-11-09, broke it twice in one day)
+- `quox slot wait` ALWAYS goes in the harness's own background (Claude Code: Bash with run_in_background). NEVER `cmd &` or `& disown`: an untracked listener is never reported back, holds the slot, and you won't hear the reply. The third slip (2026-11-10) was a `slot wait ... &` tacked onto the front of an unrelated compound command to save a tool call: give the wait its OWN run_in_background call, never a clause in another command. If you slip, find it by PID (`pgrep -af "slot wait <name> --session <S> --since <cursor>"`, check the cmdline), `kill` that PID only, then re-arm properly. Never `pkill -f "slot wait …"` from a shell command that itself contains that text: the pattern matches your own shell and kills it (WEB-TERMINAL, 2026-11-23, exit 144). Look up the PID with `pgrep -af` first, then `kill <pid>`.
+- Arm the listener from a directory that will outlive it (`cd ~ && quox slot wait ...`), never from a worktree you may remove. 2026-11-12: VULCAN removed a review worktree while the wait's cwd was inside it; the wait delivered its message and then exited 1 on `getcwd: cannot access parent directories`, which reads like a failed listener.
+- Re-arm from the exact `resume cursor` the last wait printed. Every completed wait is a message: read it before re-arming.
+- If your hold on a slot you don't own lapses (e.g. you posted in `hitl` earlier), do NOT re-claim the owner's slot to answer. Post on your own slot (the owner's window shows it) or reply through the asker's channel.
+
 ## Session lifecycle (the recipe that matters)
 
 At session start, right after /rename and identity export:
@@ -105,6 +119,11 @@ Holds no longer depend on the model remembering to re-arm `wait`:
 ```
 quox slot list                        # deck: NAME STATE HOLDER HOST AGE HEARTBEAT
 quox slot create <name> | retire <name>   # admin, rare; name = [a-z0-9-]{1,32}
+quox slot prune [--older-than 14] [--keep-channels] [--keep-orphans] [--yes]   # retire free slots idle > N days; DRY RUN without --yes
+quox slot assign <name> [session] [--clear]   # earmark a slot for a session name; it stays free until claimed
+quox slot claim [name]                # claim every free slot assigned to this session
+quox slot leave <name> | rooms [--session s]  # leave a joined room (does not release a hold) / list joined rooms
+quox slot scheduled list [--all|--recent] | cancel <id>   # your `say --at` messages (--all = org, admins)
 quox slot checkout <name> [--session s] [--kind interactive|loop] [--host h] [--force] [--create]
                                       # --create: make the slot if missing, then hold it, in ONE atomic op
                                       #   (race-safe: concurrent --create of the same name -> one winner).
@@ -114,6 +133,10 @@ quox slot say <name> <text...> [--session s]
 quox slot read <name> [--since ts] [--limit n] | peek <name>
 quox slot wait <name> [--session s] [--since ts] [--timeout mins] [--once]
                                       # block until someone speaks (see above)
+quox slot ack <bc_id> --slot <name>   # answer an owner "/ack bc_..." broadcast; --slot is REQUIRED and
+                                      #   there is NO --session flag (2026-11-13: both guesses errored).
+                                      #   It times out while the collector is down: retry, or reply with say.
+quox slot broadcast-status <bc_id>    # delivered / acknowledged / awaiting counts
 ```
 
 Since 2026-08-20 every slot also gets its OWN Discord channel (named after
@@ -125,6 +148,14 @@ reaches the holding session as soon as it polls. The channel is never
 renamed; live state is the (best-effort pinned) status card, rewritten on
 checkout/release/stale/retire.
 
+**Discord off by default + free agent address (QUOXIDENTITY AS-4, branch `session/as-free`, NOT deployed until the
+owner lands it; check `quox slot discord --help` exists before relying on this).** Once landed: NEW slots get no
+Discord channel; slots that existed before keep theirs (backfilled on). `quox slot discord <slot> on` (human org admin)
+provisions or heals the channel and exits 1 if it could not; `quox slot discord <slot> off` stops the bridge (no say
+fan-out, no status card, no checkout heal) and deletes nothing. `quox slot list` CHANNEL reads `discord+matrix` only
+while it is on. Separately, an org WITHOUT the Dev Suite licence can read/say/wait/checkout/heartbeat/release/control
+the slot bound to one of its agents (its address); any other slot still 403s.
+
 ## Is the human there? (PRESENCE, 2026-10-16)
 
 The owner marks himself away with `/afk [note]` or `/sleep` in quox (or `quox presence set away|sleeping|present --note "..."`).
@@ -134,6 +165,38 @@ It is server-side, per user and org. When he is away:
 - `quox ask` and `create_inbox_item` still file the item and return `owner_away: true` + `owner_away_since`.
 What to do: do NOT block on `quox ask --wait`. File the approval, then work on something else or another avenue.
 Nothing is ever auto-approved. `/back` or any typed message in his window marks him present.
+
+## Need the owner to run a command? Send a run request, never ask them to copy and paste (owner 2026-11-10)
+"We really need a way for sessions to send command run requests (y/n) so i can stop copy pasting about the place."
+A command for the owner goes as a RUN REQUEST, never as text to retype:
+
+    quox slot join hitl --session <YOU>   # once per session; without it the say fails "<YOU> has not joined hitl"
+    quox slot say hitl --room --session <YOU> --run '<one command, one line>' "<plain why>"
+
+The owner's quox window shows the full command and asks `Run it? y/N/c` (dangerous shapes need `run` typed); y runs it
+in their own shell with the terminal handed over. Full rules and the coming `quox run-request send|show|list|cancel`
+alias (edit key, result and exit code sent back to you, server-side record; on branch session/run-request, not live
+until landed) are in quoxpert-cli, section "Ask the owner to run a command". Do not paste the command into a plain
+`slot say` for them to copy; that is the habit this replaces.
+
+**When nobody holds hitl (overnight), an agent's run request is refused** (SULLY 2026-11-24): `slot join hitl` succeeds ("already in hitl"), but `say hitl --run` answers "this login is an agent ... cannot send a run request to a slot nobody holds; nothing was sent". Route it through QUOXON's slot (it carries run requests to the owner) and, if urgent, `/telegram-owner`. Check the say output for "nothing was sent"; a `rendered to discord` line further down belongs to a different post.
+
+**Dry-run the command's environment first** (WEB-TERMINAL 2026-11-20): a run request that dies on YOUR setup wastes one of the owner's few attention windows. Before sending a `node`/`npm` command that runs inside a worktree, run `quox-deps` there (worktrees have no node_modules; `generate-signed-catalog.mjs` died `ERR_MODULE_NOT_FOUND dotenv` in 0.2s) and confirm the entry point resolves (e.g. `node -e "import('dotenv')"` from that dir). Run requests expire after about 10 minutes unseen; watch for the `run_result` in hitl rather than assuming it ran.
+
+**No `cd ... &&` in a run request; use the absolute script path** (WEB-TERMINAL 2026-11-23): Quoxon refuses `cd <dir> && node api/scripts/x.mjs` as an "Unchecked file" because it cannot show which file runs. Send `node /abs/path/x.mjs` (check first that the script resolves its paths from its own location, not cwd), or a wrapper under `~/.quox/runreq/`. A command that prompts for a secret (hidden key paste, password, OTP) needs `--needs-terminal --interactive`; run in the background, the prompt gets empty input and the script exits having done nothing.
+
+**Rebase BEFORE asking the owner to sign or generate anything from your branch** (WEB-TERMINAL 2026-11-23): the owner signed the product catalogue from a worktree, then the branch was rebased onto main, which pulled in another stream's catalogue entries; the signed file was stale the moment it was committed and the signing had to be redone. Fetch and rebase onto fresh main first, check that no other stream has a pending change to the same sources, and only then send the run request. Check after with the generator's own `--check`.
+
+**Command prompts? Add `--needs-terminal`** (session/run-needs-tty, VULCAN PASS 2026-11-14, live after QUOXON's next collector build): a run request runs in the BACKGROUND by default, so anything that asks y/N, a password or an OTP died with a silent exit 2 (`quox dev skills accept`, twice). Send it as `quox slot say hitl --room --session <YOU> --run '<cmd>' --needs-terminal "<why>"`: the owner's card says it needs their terminal and runs only when they TYPE `run here` (never on a single y: a sender-chosen command must not get the owner's TTY on one key). An unflagged run that dies at a prompt offers "press r" (a fresh PIN, once, within 10 min). Exit 130 in `quox run-request list` is the same symptom (CONTACTS-Q 2026-11-20: `quox vault create` sent unflagged twice, both `ran 130`); `--interactive` is the sibling flag (the card recommends r).
+
+A LAND request is `--run 'quox-land <your worktree>'`, never `git push origin <branch>:main` (SDK-TEAM 2026-11-11): a raw
+push is refused the moment main moves between your send and the owner's y (busy nights: minutes), which burns an owner
+turn for nothing. quox-land rebases onto fresh main, runs the touched tests and the loosening guard, then pushes. Also:
+the owner's TUI showed only the newest card per arrival (a card sent a minute before another sender's was dropped
+unseen, QUOXON fixing); if your card is not answered, check whether a later card replaced it before re-sending.
+Your OWN second card replaces your first too (ENQRYPT 2026-11-12: merge #17 then merge #18 sent a minute apart, the
+owner only ever saw #18, #17 never ran; quox#1727). Until the fix is on main: one run request per sender at a time,
+send the next only after the first has run (check the PR merged, or the result came back).
 
 ## Write for a phone screen (owner, 2026-10-05)
 
@@ -156,6 +219,10 @@ groups; no wall of text; keep it under ~10 lines (link or say "details in termin
 for more). A quick acknowledgement can stay one line.
 
 ## Gotchas (each cost a real debugging pass on 2026-08-17)
+- (AGENT-SESSIONS, 2026-11-14) `slot wait` only works on a slot you HOLD. On a slot you only JOINED (provisioner, vulcan, a peer's room) it prints `HOLD LOST ... re-run quox slot checkout` at once, and a retry loop spins on that for the whole hour and hears nothing. To catch a peer's reply in its own room, poll `quox slot read <peer> --since <your ask time> --json` on each wake of your own slot's wait; never check out a peer's slot to listen.
+- (CONTACTS-Q, 2026-11-09) A backgrounded `slot wait` dies when the collector restarts or stalls under load (exit 124 or a connect error), and the session then hears nothing. Wrap it: `timeout 3600 bash -c 'while true; do QUOX_AS=self quox slot wait <slot> --session <S> --since "<cursor>" && break; sleep 60; done'`. `--since` is inclusive, so after you post, the next cursor must be past your own message (seq + 1) or the wait wakes on yourself. A held `hitl` can lapse; never re-claim it, answer the owner on your own slot plus Telegram instead.
+- (SDK-TEAM, 2026-11-10) `timeout 3600 quox slot wait ... | grep ...` reports exit 143 (not 124) when the hour runs out with no messages: the pipe turns the timeout into a SIGTERM exit. Check the elapsed time before blaming an outside kill; 143 at exactly 3600s is a quiet hour, re-arm with the same cursor.
+- (SDK-TEAM, 2026-11-11) Waiting on a peer's reply: a peer often answers in ITS OWN slot even when you asked it to reply in yours, and a `slot wait` on your slot never sees that. Read the peer's slot for everything SINCE your ask (`quox slot read <peer> --json --limit 100`, filter by created_at > your ask time and by your session name), never just the last 10-15 messages: a busy slot scrolls a reply out within the hour. A VULCAN PASS sat unseen for 14 hours this way while the session kept reporting "still waiting".
 
 - **To post to `hitl` (the owner's single channel), JOIN it, never check it out** (2026-10-19). `quox slot join hitl` then `quox slot say hitl "..."` posts without holding. A session that checks out `hitl` just to post a correction ends up holding the owner's address for hours, and releasing it later is an owner-level action (auto mode denied it). Also, the hitl slot has no Discord channel of its own (`list` shows `matrix`). Its says reach Discord through a bridge webhook, and heal-on-checkout did not create a channel, silently (quox#1322).
 
@@ -212,6 +279,15 @@ for more). A quick acknowledgement can stay one line.
   sessions that exit without `release`; it is a hint, never a reason to stay
   silent.
 
+- **A slot is per ORG: check which org the owner's TUI is in before trusting
+  "attached" (2026-11-28).** The owner's TUI showed `hitl` as attached while
+  `quox slot list` in the main org showed `hitl` free. His TUI was signed into a
+  different org (Quox Proof Scratch), so it held the scratch org's `hitl`, and
+  every agent run request to `hitl` in the main org bounced with "nobody holds
+  hitl". Same slot name, two orgs, two separate slots. When a run request or say
+  to `hitl` bounces "nobody holds", compare the org the TUI is in with the org
+  your profile targets (`quox whoami`) before re-filing; the fix is the owner
+  switching the TUI back to the main org, not you checking out `hitl`.
 - **An active org is required.** With no org in the CLI profile and no `--org`,
   slot verbs refuse. Without this the collector silently scoped rows to org
   'default' on the first live drive.
@@ -253,7 +329,7 @@ Slot verbs from an attached session send the ATTACH token automatically.
 `quox slot claim <slot> <msgId>` is a CAS: the loser gets `Already claimed by S2`.
 A member's detach removes only that member; the holder's hold survives.
 Check `quox aee query --intent quox.slot.member_join` and `--intent quox.slot.claim`; both carry `splinter`.
-Also driven live: @S1/@S2 addressing (wait shows [@S2] and tells a member to CLAIM first), each member's wait wakes on the other's message, and the holder exiting promotes the member. Gotcha: a wait double-forked with `( cmd & )` loses its Claude ancestor, so it resolves the wrong session and prints a false HOLD LOST. Use run_in_background or a plain `&`.
+Also driven live: @S1/@S2 addressing (wait shows [@S2] and tells a member to CLAIM first), each member's wait wakes on the other's message, and the holder exiting promotes the member. Gotcha: a wait double-forked with `( cmd & )` loses its Claude ancestor, so it resolves the wrong session and prints a false HOLD LOST. Use run_in_background, never `&` (see Listener discipline above).
 
 ## Surfaces
 
@@ -311,3 +387,21 @@ One-time setup today:
 - Claude Code can swallow an Enter that arrives in the same read as typed text (a loaded session reads both as one paste): the wake line then sits UNSENT in the box. Since 0a834fd7d the keeper lets the line land, presses Enter, verifies it left the box, and retries Enter only while the box holds exactly its own line. Results now say `woke ... a turn started` or `queued in %N ... mid-turn`.
 - Wake is human-only: run it as the human profile (`quox -p moo slot control <slot> wake --wait`); a resident/agent profile gets 403.
 - Only keepers that write `~/.quox/keepers/<slot>.build` self-reload (re-exec on a new CLI build). Keepers started before KEEPER-REEXEC (no .build file) keep the OLD code in memory until the slot's keeper is restarted; check `ls ~/.quox/keepers/*.build`.
+
+## Gotcha: a JOINED slot cannot be waited on (2026-11-09, SDK-TEAM)
+To answer an owner broadcast in `hitl` you `quox slot join hitl --session <S>` then `quox slot say hitl --room --session <S> "<text>"`
+(a plain `say` refuses: `You don't hold this slot`). But `quox slot wait hitl` as a member exits 3 with
+`HOLD LOST: hitl is no longer held by <S>`, because wait expects a held slot. To catch the owner's reply, keep listening
+on YOUR held slot (the owner often answers there or approves via /approvals, whose answer posts to your slot), or poll
+`quox slot read hitl --json --limit 10` inside a `timeout`-wrapped until-loop. Never sleep-chain.
+
+## Acknowledging an URGENT broadcast (2026-11-11)
+An urgent broadcast ends with `(ack with /ack bc_<id>)` and keeps re-pinging ("slap") until acked. From a terminal: `quox slot ack bc_<id> --slot <a slot you hold>` (NO `--session`; `--slot` is required). Answering with `slot say` alone does NOT ack it. Ack first, then answer in the broadcasting slot with `--room`.
+
+- **Gotcha (2026-11-16):** `quox slot read` and `slot wait` truncate message text to one table cell ("..."), and COLUMNS does not widen it. Read the full text with `quox --json slot read <slot> --since <ts>`.
+
+## Gotcha: a listener is not a hold (VOICE-Q, 2026-11-24)
+A session ran `quox slot wait <slot>` all night and still went slotless: the hold had lapsed (no entry for the slot in
+`~/.quox/held-slots.json`), and the owner had to say so. A running wait does not prove you hold the slot. On every wake,
+check `jq '."<slot>"' ~/.quox/held-slots.json`; if it is null, `quox slot checkout <slot> --session <SESSION>` at once
+(it restarts the hold keeper), then re-arm the wait. Under a slow collector the checkout can time out (30 s); retry.

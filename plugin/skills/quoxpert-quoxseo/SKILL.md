@@ -45,12 +45,27 @@ still pending (tracked on quox#583).
 quox seo status              # latest crawl: health, coverage, witness state
 quox seo urls --filter orphans|noindex|errors|no-gsc|discovered [--q text] [--sort impressions]
 quox seo url /docs/ward      # full latest record for one path
+quox seo queries [--sort impressions|clicks|position-opportunity] [--limit 25] [--filter text] [--gaps]
+                             # ranked GSC query ROWS in-band: query, page, impressions, clicks, CTR, position + the
+                             # GSC period. position-opportunity = high impressions at position 5-20. --gaps = queries
+                             # with impressions that no crawled page targets. Limit default 25, max 100.
 quox seo crawls              # runs + root hashes + ward seq
 quox seo changes [--crawl N] # the signed change log
 quox seo verify              # recompute chain + signatures + root hashes; exit 1 on any failure
 quox seo sites               # the org's registered properties
 quox seo add-site <origin> [--gsc <property>] [--ga4 <id>]   # governed, witnessed write
+quox seo remove-site <origin|propertyId> [-y]   # governed, witnessed; ALSO deletes that site's warehouse data
+quox seo issues [--severity high|medium|low] [--type <t>] [--limit n]   # latest crawl's issues (read only)
+quox seo coverage [--filter indexed|not-indexed] [--limit 30]   # Google index coverage vs the page
+quox seo trends [--scope url|query] [--limit 25]   # GSC winners and losers, last 28d vs prior 28d
+quox seo history [--months 1..16] [--by day|week|month] [--site <origin>]   # GSC impressions/clicks/CTR/position over time
+quox seo report deliver               # deliver the latest SEO report (SMTP and/or inbox; witnessed). A write: check --help first
+quox seo health                       # backend health through the governed proxy
 ```
+
+- Topic picking: `quox seo queries --sort position-opportunity --filter <theme>` and `quox seo queries --gaps`, then cite the rows.
+- Chat tool `quoxseo_queries`: view=rows|gaps with the same sort/filter/limit.
+- Never answer from row COUNTS alone: the cannibalisation/keywords/brand views return groupings, not the ranked list.
 
 A 403 is the licence gate working. "unavailable" means the :3110 backend is not
 running on that install's warehouse host.
