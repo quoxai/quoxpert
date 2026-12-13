@@ -106,7 +106,11 @@ Other credential verbs (from `quox vault --help`, 2026-11-28): `get <id>`,
 `--lease-max-uses`), `delete <id>`, `repos <id> [--set owner/name,owner/* | --clear]`
 (which repositories a GitHub-like credential covers), `oauth-app` (org admins:
 the org's OAuth apps, e.g. the Google app Gmail/Calendar connect uses),
-`cross-org` (find a type across every org you belong to, no secrets),
+`cross-org` (find a type across every org you belong to, no secrets; it
+CANNOT copy a credential into another org, so the values must be entered again
+there, gap filed as quox#2149, 2026-12-07; when a run request asks the owner to
+type secret fields, name each field AND where to find it, e.g. X keys live under
+developer.x.com > the app > Keys and tokens, or they will cancel the prompt),
 `lease-enforcement show|set <off|advisory|enforced>` (weakening needs a
 person with a step-up PIN), `migrate` (legacy instance_config keys into the
 vault).

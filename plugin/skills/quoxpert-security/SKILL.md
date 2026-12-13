@@ -232,6 +232,14 @@ quox engagement job JOB_01J...
   `report-finding` + `verify-finding --reason <evidence>` + `resolve-finding`. Never relabel the tier to
   unlock active tools.
 
+**A missing-gate claim needs its failing test BEFORE it is announced (LADON 2026-12-12, quox#2192).** A code read
+concluded "org store policies are only checked inside self-gating tools" and that was broadcast and filed as a high
+finding. It was wrong: `executeToolInner` (agentTools.js ~16363) calls `referenceMonitor.mediateGovernancePolicy`, which
+runs `checkStorePolicies` through INJECTED deps, so a grep for direct `checkStorePolicies(` callers misses it. The real
+cause was the fixture: the policy's `tool.name in [...]` list did not name the tool. Before saying a gate is missing:
+(1) grep for the wrapper too (`referenceMonitor`, `mediate`), (2) read the live policy record's condition, category and
+org_id, (3) run a failing test on the REAL gate. Only a red test makes it a finding; if it stays green, refute it.
+
 ## The 4 agents
 
 Chat-reachable, delegatable from `quox` like any core agent (flat hierarchy,

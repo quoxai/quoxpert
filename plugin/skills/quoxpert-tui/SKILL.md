@@ -1,6 +1,6 @@
 ---
 name: quoxpert-tui
-description: "Make any Claude fluent at the Quox TUI (bare `quox`, the conversation client): its 138 slash commands and keys, the approval and PIN flow, slots and rooms, conversation control, proof and verbosity, context (org, hat, mode, model), extensions and status rows, and how to advise a human using it. Load when a user asks how to do something in the quox TUI, which slash command does X, why a card or prompt appeared, or when a session needs to hand a human a TUI action. NOT for scripted terminal control (quoxpert-cli and the quoxpert-cli-* flag references own `quox <verb>`)."
+description: "Make any Claude fluent at the Quox TUI (bare `quox`, the conversation client): its 139 slash commands and keys, the approval and PIN flow, slots and rooms, conversation control, proof and verbosity, context (org, hat, mode, model), extensions and status rows, and how to advise a human using it. Load when a user asks how to do something in the quox TUI, which slash command does X, why a card or prompt appeared, or when a session needs to hand a human a TUI action. NOT for scripted terminal control (quoxpert-cli and the quoxpert-cli-* flag references own `quox <verb>`)."
 argument-hint: "<question, e.g. 'how do I approve with my PIN', 'what does /mode plan do', 'list slash commands for slots'>"
 metadata:
   quoxpert:
@@ -76,9 +76,13 @@ draft, `@` completes agents, hosts, tasks and receipts. Ctrl+C twice when idle q
 2. `/approve 2`, `/deny 2 <reason>`, `/answer 1 b "after Friday"`, or batch `1 y 2 n`.
 3. Mid-turn cards take `a` approve, `d` deny, `o` open. They arm after 300 ms and never default
    to approve.
-4. Agent-raised or high-risk items need the step-up PIN: `/authenticate` once opens a 10-minute
-   "human present" window (gold, above the status line); `/authorise N` asks for the PIN if no
-   window is open. The PIN is set only in the dashboard (Settings > Account > Approval PIN).
+4. Agent-raised or high-risk items need the step-up PIN. Plain `/approve N` already handles it:
+   if the server answers "step-up required" the TUI asks for the PIN (masked) and retries once.
+   `/authenticate` opens a 10-minute "human present" window (gold, above the status line) so
+   ordinary PIN items stop asking; `/authorise N` asks for the PIN up front. Destructive or
+   high/critical-risk cards never ride the window: each asks a fresh PIN, used once (quox#1492).
+   Deny never needs a PIN. The PIN is set only in the dashboard (Settings > Account > Approval
+   PIN). `quox ladon approvals` lists the same cards in plain words, with which need a PIN.
 5. A person never approves their own request: `/withdraw` takes it back instead.
 6. `/yestoall` never answers decisions and privileged items still ask.
 
@@ -86,7 +90,7 @@ draft, `@` completes agents, hosts, tasks and receipts. Ctrl+C twice when idle q
 A session sends `quox slot say hitl --room --session <S> --run "<command>" "<why>"`. The TUI
 holding `hitl` shows the full command and `Run it? y/N/c`: `y` runs it in the background (no
 terminal, input closed, so a password prompt cannot hang), `r` runs it here with the terminal
-handed over (for OTP or a password), `n` skips, `c` chats about it first. `/runs` lists them,
+handed over (for OTP or a password), `n` skips, `c` chats about it first. `/run [N]` opens a waiting one as its card (opening is not answering). `/runs` lists them,
 `/runs r1` shows output (secrets redacted), `/runs kill r1` stops one. The result goes back to
 the asking session either way. Never route a run request through the model.
 
@@ -153,10 +157,27 @@ approval or preselect an answer, never answer. Contract: `cli/lib/quoxon/EXTENSI
   reference.
 - A status-row producer is read by every open TUI on its next refresh, with no review gate: iterate on a copy and swap it in with one `mv`.
 - `[dev]` commands (`/devnote`, `/observe`) only show when the dev observer is on.
+- Bare `/hat`, `/org`, `/profile` and `/model` open a chooser where Enter SELECTS. Esc out before
+  typing the next command, or the Enter that sends it lands in the chooser.
+- `/callmeforapprovals` (even `status`) refuses an agent login: only a signed-in human org admin
+  can read or change the call-me policy.
+- A turn on a local model the org's Ollama hosts do not have fails closed ("A local request is not
+  sent to a cloud provider"); `/model anthropic` (or another connected provider) moves the window on.
 
 ## Maturity (honest)
 
 The command list and every quoted behaviour come from the registry source at the SHA stamped in
-`references/commands.md` (REPORTED from source). The recipes above were not each driven in this
-skill's first authoring run (2026-12-04); treat them as NOT_MEASURED until a run of the TUI
-proves them, and record the proof here when it does.
+`references/commands.md` (REPORTED from source).
+
+MEASURED 2026-12-13, live TUI (agent login, read-only, captures kept internally): `/which`,
+`/mode plan` and `/mode ask`, `/waiting`, `/approvals`, `/runs`, `/run` (nothing waiting),
+`/callmeforapprovals status` (agent refused, as documented), `/row list`, `/ext list`, `/hat` and
+`/org` (choosers), `/proof`, `/prove`, `/undo` (nothing to act on), `/slots`, `/rooms`, `/status`,
+`/health`, `/capabilities`, `/context`, `/cost`, `/help authorise`, `/tips`, `/sitrep`, `/model
+anthropic`. Chat proof: asked Quox in plan mode how to approve a PIN item; its answer (`/approvals`,
+`/approve N` prompting for the PIN, `/deny`, `/answer`) matched the source, and the plan-mode
+"Run this plan now? y/N/c" card appeared as documented.
+
+NOT_MEASURED: every write path (approving, answering, run requests with y/r, slot checkout,
+`/org switch`, `/hat <name>`, `/undo` with a real inverse, `/afk`, `/donotdisturb`, rows and
+extensions added). Those need a human login and a real item; drive them before claiming them.

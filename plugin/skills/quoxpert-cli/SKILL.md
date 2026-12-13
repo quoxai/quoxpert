@@ -15,7 +15,7 @@ metadata:
         path: cli/lib/api/endpoints.js
       - repo: quox-dashboard
         cmd: "node cli/bin/quox.js --help"
-    generated_at: 2026-12-04
+    generated_at: 2026-12-13
     quox_version: ">=0.1 pre-1.0"
 license: LicenseRef-SkillRights-Reserved-1.0
 ---
@@ -802,7 +802,10 @@ session (use run_in_background or a plain `&`).
 
 - `-o/--output <table|json|csv|quiet>` on read commands; `--json` is shorthand for `-o json`;
   `-q/--quiet` prints IDs only (one per line, pipe-friendly).
-- `--org <slug>` overrides the active org for a single invocation without switching context.
+- `--org <slug>` overrides the active org for a single READ without switching context. For a WRITE, the CLI refuses an
+  `--org` that differs from the profile's session org ("--org X differs from your session org Y", exit 2, stderr only;
+  SDK-TEAM 2026-12-07: an owner run request of `vault connect` died in 0.8 s with no output on this). Switch first
+  (`quox org switch <org>`) and switch back after; in a script, restore the old org with a `trap ... EXIT`.
 - `--debug` prints the exact HTTP method/URL/body and the raw response: the fastest way to
   diagnose a 400/401/403 without guessing.
 - `--dry-run` shows what a mutating command would do without executing it; `-y/--yes` skips
@@ -834,6 +837,16 @@ quoxpert_demo	Quoxpert Demo Agent	active
 ```
 
 ## Gotchas
+
+- **A new CLI leaf that reads or writes a file turns main red at land unless the fs-leaf scan is regenerated in the
+  same branch (2026-12-06, `trust anchor-export`).** Chat runs CLI leaves inside the collector, so every leaf whose
+  handler reaches `fs` is refused from chat unless reviewed. `quox-land` regenerates
+  `services/collector/config/cliFsLeaves.json`, and `services/collector/test/quoxCliFsLeaves.test.js` then compares
+  the refused leaves against an explicit `CALLER_PATH` list, so the land fails on the new leaf. In the branch that adds
+  the leaf: run `quox-deps`, then `node cli/scripts/export-fs-leaves.mjs` (it needs commander), then either add the
+  leaf to `CALLER_PATH` with a one-line reason (it stays refused from chat) or add a VULCAN-reviewed
+  `FS_LEAF_REVIEWED` entry with its gates. Do NOT list a leaf whose class is `never`: the never floor already
+  refuses it, and listing it fails the equality check. `quox-deps --unlink` before committing.
 
 - **`quox gripe` says "a platform authorization step failed (membership verify or credential resolve did not answer)"?**
   If your gripe TEXT contains 403/503/429 or the word "membership", that is the CLI misreading your own words echoed

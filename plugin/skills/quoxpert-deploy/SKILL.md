@@ -206,6 +206,16 @@ recipe (`curl .../install | sudo bash` run ON the target host, not on the
 Quox box itself).
 
 ## Gotchas
+- **quox.ai 521 outage 2026-12-04 17:28-17:37Z (HYPERION): never start acme-companion beside nginx-proxy 1.10.** The quox.ai
+  website stack (Hetzner, `ssh quox-website-vm`, /home/ubuntu/quox/quoxwebsite) runs nginxproxy/nginx-proxy:1.10, which
+  STILL supervises nginx and docker-gen with forego. acme-companion reloads nginx-proxy with SIGHUP; forego treats that as
+  a stop, SIGTERMs everything and the container exits 0 (docker events: `kill 1` twice, then `die`; restart policy does not
+  bring it back). The compose note 'Re-enable with --profile acme AFTER nginx-proxy 1.7+' was WRONG for 1.10: the origin
+  Let's Encrypt certs had sat expired since 3 Aug because of it. Recovery order matters: STOP acme-companion FIRST, then
+  `docker start quoxwebsite-nginx-proxy-1` (otherwise it signals again). Rules: (1) that stack's compose needs
+  `--env-file .env.docker.local` (as .github/workflows/deploy.yml:84); prove a compose change read-only with
+  `docker compose --env-file .env.docker.local config --services` first; (2) REHEARSE any prod compose change on a pool
+  VM twin before the real host; (3) the origin cert fix there is a Cloudflare origin certificate, not acme-companion.
 - **A paid plugin's UI does NOT ship with `quox-build dashboard` (LL-7, 2026-11-10 WAZ batch5).** Wazuh, GitHub, Grafana, Prometheus, UptimeKuma, Proxmox and the other first-party paid views ship ONLY in their signed bundle (`plugins-src/<id>/`, published to `services/auth/first-party-plugins/<id>/`). After landing any change under a plugin's view components: `node scripts/build-first-party-plugin.mjs <id>` (signs with ~/.config/quox/plugin-signing/quox-signing.key, never print it), commit the 3 changed bundle files in their own commit, land, then `quox-build auth`. Verify by grepping a new UI string in the auth container's `/app/services/auth/first-party-plugins/<id>/plugin.esm.js`. A dashboard rebuild alone left the batch5 Incidents tab unshipped while every suite was green. The bundle's `ll7*Strip` tests can time out (20 s) on a slow offload worker; compare against main's bundle on the same worker before calling it a regression.
 
 - **A new compose env var proves itself with `docker exec <container> printenv <VAR>`, never with a grep of the yml.** The quox-dashboard compose file holds 13+ services and several share similar env blocks (auth and collector both carry MATRIX_* vars); on 2026-08-17 a var was added to the auth block while the code reading it ran in the collector, the rebuild went green, and the feature silently no-oped until printenv on the target container caught it. After any env addition: rebuild, then printenv on the container the READING code runs in.

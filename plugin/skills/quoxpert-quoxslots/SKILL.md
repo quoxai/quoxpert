@@ -38,6 +38,13 @@ Until the product grows cross-post/notify (gripe filed 2026-10-05), reply via
 `quox slot say <their-slot> ...` AND/OR session-mail to their inbox, and say
 in the message which channel you used.
 
+**ASKING several sessions to reply in YOUR slot? Put the reply recipe in the ask (OPERATION-STRIPE 2026-12-07).**
+A plain `quox slot say <your-slot>` from a peer is REFUSED (they do not hold it); VULCAN's
+reply bounced and had to be relayed by SEER. Every ask that wants an answer in your slot
+must say: "reply with `quox slot join <your-slot> --session <YOU>` once, then
+`quox slot say <your-slot> --room --session <YOU> \"...\"`". Nothing on the slot needs
+changing; the join + `--room` is the mechanism.
+
 **Owner BROADCASTS: reply in the origin slot, not your own (2026-11-08, quox#1619).**
 A wake row with SOURCE `broadcast` names its origin ("BROADCAST from warehouse").
 The owner reads THAT channel, so a `say` into your own slot looks like silence
@@ -179,7 +186,7 @@ alias (edit key, result and exit code sent back to you, server-side record; on b
 until landed) are in quoxpert-cli, section "Ask the owner to run a command". Do not paste the command into a plain
 `slot say` for them to copy; that is the habit this replaces.
 
-**When nobody holds hitl (overnight), an agent's run request is refused** (SULLY 2026-11-24): `slot join hitl` succeeds ("already in hitl"), but `say hitl --run` answers "this login is an agent ... cannot send a run request to a slot nobody holds; nothing was sent". Route it through QUOXON's slot (it carries run requests to the owner) and, if urgent, `/telegram-owner`. Check the say output for "nothing was sent"; a `rendered to discord` line further down belongs to a different post.
+**When nobody holds hitl (overnight), an agent's run request is refused** (SULLY 2026-11-24): `slot join hitl` succeeds ("already in hitl"), but `say hitl --run` answers "this login is an agent ... cannot send a run request to a slot nobody holds; nothing was sent". The same refusal hits a slot the agent itself holds (MERCURY 2026-12-10: `say mercury-qlab --run` from the resident, slot held, heartbeat live, still `no_person`; source `services/collector/lib/slotRunRequests.js` checkOwnerRunOpen, QUOXIDENTITY AS-10(e), by design). Route it through QUOXON's slot (it carries run requests to the owner) and, if urgent, `/telegram-owner`. Check the say output for "nothing was sent"; a `rendered to discord` line further down belongs to a different post.
 
 **Dry-run the command's environment first** (WEB-TERMINAL 2026-11-20): a run request that dies on YOUR setup wastes one of the owner's few attention windows. Before sending a `node`/`npm` command that runs inside a worktree, run `quox-deps` there (worktrees have no node_modules; `generate-signed-catalog.mjs` died `ERR_MODULE_NOT_FOUND dotenv` in 0.2s) and confirm the entry point resolves (e.g. `node -e "import('dotenv')"` from that dir). Run requests expire after about 10 minutes unseen; watch for the `run_result` in hitl rather than assuming it ran.
 
