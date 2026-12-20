@@ -43,6 +43,7 @@ try { ESTATE_PATTERNS = (await import('./estate.local.mjs')).ESTATE_PATTERNS } c
 
 const DENY_PATTERNS = [
   { name: 'internal 192.168.x.x CIDR', re: /\b192\.168\.\d{1,3}\.\d{1,3}\b/g },
+  { name: 'internal 192.168.N.x range', re: /\b192\.168\.\d{1,3}\.x\b/gi },
   { name: 'internal 10.0.0.x CIDR', re: /\b10\.0\.0\.\d{1,3}\b/g },
   { name: 'INTERNAL_SERVICE_KEY value', re: /INTERNAL_SERVICE_KEY\s*[:=]\s*['"]?[A-Za-z0-9_-]{8,}/g },
   { name: 'generic bearer/secret token', re: /\b(?:sk-|Bearer\s+)[A-Za-z0-9_\-.]{16,}/g },
