@@ -68,6 +68,7 @@ try { ESTATE_PATTERNS = (await import('./estate.local.mjs')).ESTATE_PATTERNS } c
 
 export const SENSITIVE_PATTERNS = [
   { name: 'real LAN address (192.168.x.x)', regex: /\b192\.168\.\d{1,3}\.\d{1,3}\b/g },
+  { name: 'real LAN range (192.168.N.x)', regex: /\b192\.168\.\d{1,3}\.x\b/gi },
   { name: 'real LAN address (10.0.0.x)', regex: /\b10\.0\.0\.\d{1,3}\b/g },
   ...ESTATE_PATTERNS,
 ]

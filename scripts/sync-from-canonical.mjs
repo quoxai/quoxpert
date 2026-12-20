@@ -72,6 +72,7 @@ try { ESTATE_SCRUB = (await import('./estate.local.mjs')).ESTATE_SCRUB } catch {
 
 const SCRUB = [
   [/\b192\.168\.\d{1,3}\.\d{1,3}\b/g, '203.0.113.10'],
+  [/\b192\.168\.\d{1,3}\.x\b/gi, '203.0.113.x'],
   [/\b10\.0\.0\.\d{1,3}\b/g, '203.0.113.10'],
   ...ESTATE_SCRUB,
 ];
